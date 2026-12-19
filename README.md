@@ -170,12 +170,17 @@ Cron triggers (see `wrangler.toml`): `*/21 * * * *` (high-frequency race-weekend
 npm test
 ```
 
-This runs the TypeScript compiler (`tsc --noEmit`) and the verification scripts wired in `package.json` `test`. Additional security suites can be run directly:
+This runs the TypeScript compiler (`tsc --noEmit`) and all 22 unit/integration verification scripts via `scripts/run-unit-tests.ts` (including security allowlist, publish guard, StatsF1, and HTTP router suites). The runner automatically fails if any `scripts/verify-*.ts` file is left unregistered.
+
+To run only the unit tests or the Playwright E2E suite (which starts a local `wrangler dev` Worker):
 
 ```bash
-npx tsx scripts/verify-wiki-domain-allowlist.ts
-npx tsx scripts/verify-security-hardening.ts
+npm run test:unit
+npm run test:e2e
+npm run test:all
 ```
+
+Both unit tests and Playwright E2E tests run automatically in GitHub Actions (`.github/workflows/ci.yml`) on pushes and pull requests to `main`.
 
 ## Recent Updates & Changelog
 
