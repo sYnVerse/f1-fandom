@@ -159,7 +159,12 @@ function corsResponse(body: string | object, status = 200, headers: Record<strin
     'Content-Type': 'application/json',
   };
   
-  const responseBody = typeof body === 'string' ? body : JSON.stringify(body);
+  const responseBody =
+    status === 204 || status === 205 || status === 304
+      ? null
+      : typeof body === 'string'
+        ? body
+        : JSON.stringify(body);
   
   return new Response(responseBody, {
     status,
