@@ -1084,6 +1084,7 @@ export const frontendHtml = `<!DOCTYPE html>
         "mexico city": "mexico",
         "brazilian": "brazil",
         "são paulo": "brazil",
+        "sao paulo": "brazil",
         "las vegas": "las-vegas",
         "qatar": "qatar",
         "abu dhabi": "united-arab-emirates"

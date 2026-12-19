@@ -163,7 +163,7 @@ const BASE_URL = 'https://api.jolpi.ca/ergast/f1';
 
 export function normalizeScheduleRaces(races: ScheduleRace[], year: number): ScheduleRace[] {
   return races.map(race => {
-    if (race.raceName === 'Brazilian Grand Prix' && year >= 2021) {
+    if ((race.raceName === 'Brazilian Grand Prix' || race.raceName === 'Sao Paulo Grand Prix') && year >= 2021) {
       return { ...race, raceName: 'São Paulo Grand Prix' };
     }
     if (race.raceName === 'Barcelona Grand Prix' && year === 2026) {
@@ -662,6 +662,7 @@ const RACING_KEY_MAPPING: Record<string, string> = {
   "mexico city": "mexico",
   "brazilian": "brazil",
   "são paulo": "brazil",
+  "sao paulo": "brazil",
   "las vegas": "las-vegas",
   "qatar": "qatar",
   "abu dhabi": "abu-dhabi"
@@ -945,6 +946,7 @@ function circuitsMatch(scheduleCircuitId: string, openF1ShortName: string): bool
     ['redbullring', 'spielberg'],
     ['hungaroring', 'hungaroring'],
     ['marinabay', 'marinabay', 'singapore'],
+    ['interlagos', 'saopaulo'],
   ];
   return aliasGroups.some(group =>
     group.some(token => scheduleToken.includes(token) || token.includes(scheduleToken)) &&
