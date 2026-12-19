@@ -210,9 +210,12 @@ function makeMockFetch(options: {
 } = {}) {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const parsedUrl = new URL(url);
+    const host = parsedUrl.hostname.toLowerCase();
+    const pathname = parsedUrl.pathname;
 
     // Turnstile siteverify
-    if (url.includes('challenges.cloudflare.com/turnstile')) {
+    if (host === 'challenges.cloudflare.com' && pathname.startsWith('/turnstile/')) {
       return new Response(JSON.stringify({ success: options.turnstileOk !== false }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -220,38 +223,38 @@ function makeMockFetch(options: {
     }
 
     // Jolpica API
-    if (url.includes('api.jolpi.ca/ergast/f1/')) {
-      if (url.endsWith('/2026.json?limit=1000')) {
+    if (host === 'api.jolpi.ca' && pathname.startsWith('/ergast/f1/')) {
+      if (pathname.endsWith('/2026.json') && parsedUrl.searchParams.get('limit') === '1000') {
         return new Response(JSON.stringify(
           options.emptySchedule ? { MRData: { RaceTable: { Races: [] } } } : SAMPLE_SCHEDULE_JSON
         ), { status: 200 });
       }
-      if (url.includes('/results.json')) {
+      if (pathname.endsWith('/results.json')) {
         return new Response(JSON.stringify(SAMPLE_RACE_RESULTS_JSON), { status: 200 });
       }
-      if (url.includes('/qualifying.json')) {
+      if (pathname.endsWith('/qualifying.json')) {
         return new Response(JSON.stringify(SAMPLE_QUALI_JSON), { status: 200 });
       }
-      if (url.includes('/sprint.json')) {
+      if (pathname.endsWith('/sprint.json')) {
         return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), { status: 200 });
       }
-      if (url.includes('/driverStandings.json')) {
+      if (pathname.endsWith('/driverStandings.json')) {
         return new Response(JSON.stringify(SAMPLE_DRIVER_STANDINGS_JSON), { status: 200 });
       }
-      if (url.includes('/constructorStandings.json')) {
+      if (pathname.endsWith('/constructorStandings.json')) {
         return new Response(JSON.stringify(SAMPLE_CONSTRUCTOR_STANDINGS_JSON), { status: 200 });
       }
-      if (url.includes('/drivers.json')) {
+      if (pathname.endsWith('/drivers.json')) {
         return new Response(JSON.stringify(SAMPLE_DRIVERS_JSON), { status: 200 });
       }
-      if (url.includes('/laps.json')) {
+      if (pathname.endsWith('/laps.json')) {
         return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), { status: 200 });
       }
       return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), { status: 200 });
     }
 
     // StatsF1
-    if (url.includes('statsf1.com')) {
+    if (host === 'www.statsf1.com' || host === 'statsf1.com') {
       if (options.statsF1Ok === false) {
         return new Response('Error', { status: 503 });
       }
@@ -262,16 +265,15 @@ function makeMockFetch(options: {
     }
 
     // F1.com official race name
-    if (url.includes('formula1.com')) {
+    if (host === 'www.formula1.com' || host === 'formula1.com') {
       return new Response('<html><title>2026 Australian Grand Prix</title></html>', { status: 200 });
     }
 
     // MediaWiki API
-    if (url.includes('f1.fandom.com/api.php')) {
+    if (host === 'f1.fandom.com' && pathname === '/api.php') {
       const bodyStr = typeof init?.body === 'string' ? init.body : '';
       const params = new URLSearchParams(bodyStr);
 
-      const parsedUrl = new URL(url);
       if (parsedUrl.searchParams.get('meta') === 'tokens' && parsedUrl.searchParams.get('type') === 'login') {
         return new Response(JSON.stringify({ query: { tokens: { logintoken: 'tok-login' } } }), {
           status: 200,
