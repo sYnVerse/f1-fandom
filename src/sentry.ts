@@ -48,21 +48,20 @@ const URL_LIKE_ATTR_KEYS = new Set([
 
 const URL_RECORD_KEYS = new Set(['url', 'from', 'to']);
 
+type RecordEntry = [key: string, value: unknown];
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object') return false;
   if (value === null) return false;
   return !Array.isArray(value);
 }
 
-function findUrlCutIndex(qIdx: number, hIdx: number): number {
-  if (qIdx === -1) return hIdx;
-  if (hIdx === -1) return qIdx;
-  return Math.min(qIdx, hIdx);
-}
-
 export function stripUrlQueryAndHash(value: string): string {
-  const cut = findUrlCutIndex(value.indexOf('?'), value.indexOf('#'));
-  return cut === -1 ? value : value.slice(0, cut);
+  const candidates = [value.indexOf('?'), value.indexOf('#')].filter(
+    (index) => index !== -1
+  );
+  if (candidates.length === 0) return value;
+  return value.slice(0, Math.min(...candidates));
 }
 
 export function scrubSensitiveText(input: string): string {
@@ -93,24 +92,20 @@ function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY_PATTERN.test(lower);
 }
 
-function scrubStringEntry(key: string, value: string): string {
-  return URL_RECORD_KEYS.has(key)
-    ? stripUrlQueryAndHash(value)
-    : scrubSensitiveText(value);
-}
-
-function scrubEntryValue(key: string, value: unknown): unknown {
-  if (typeof value === 'string') return scrubStringEntry(key, value);
+function scrubEntryValue(entry: RecordEntry): unknown {
+  const [key, value] = entry;
+  if (typeof value === 'string') {
+    return URL_RECORD_KEYS.has(key)
+      ? stripUrlQueryAndHash(value)
+      : scrubSensitiveText(value);
+  }
   if (isPlainObject(value)) return scrubRecord(value);
   return value;
 }
 
-function scrubRecordEntry(
-  entry: [string, unknown]
-): [string, unknown] | null {
-  const [key, value] = entry;
-  if (isSensitiveKey(key)) return null;
-  return [key, scrubEntryValue(key, value)];
+function scrubRecordEntry(entry: RecordEntry): RecordEntry | null {
+  if (isSensitiveKey(entry[0])) return null;
+  return [entry[0], scrubEntryValue(entry)];
 }
 
 function scrubRecord(
@@ -119,7 +114,7 @@ function scrubRecord(
   if (!isPlainObject(record)) return record;
   const entries = Object.entries(record)
     .map(scrubRecordEntry)
-    .filter((entry): entry is [string, unknown] => entry !== null);
+    .filter((entry): entry is RecordEntry => entry !== null);
   return Object.fromEntries(entries);
 }
 
@@ -192,19 +187,17 @@ function scrubEvent(event: SentryErrorEvent): SentryErrorEvent {
   return event;
 }
 
-function scrubSpanString(key: string, value: string): string {
+function scrubSpanEntryValue(entry: RecordEntry): unknown {
+  const [key, value] = entry;
+  if (typeof value !== 'string') return value;
   return URL_LIKE_ATTR_KEYS.has(key.toLowerCase())
     ? stripUrlQueryAndHash(value)
     : scrubSensitiveText(value);
 }
 
-function scrubSpanEntry(
-  entry: [string, unknown]
-): [string, unknown] | null {
-  const [key, value] = entry;
-  if (shouldDropSpanAttribute(key)) return null;
-  const cleaned = typeof value === 'string' ? scrubSpanString(key, value) : value;
-  return [key, cleaned];
+function scrubSpanEntry(entry: RecordEntry): RecordEntry | null {
+  if (shouldDropSpanAttribute(entry[0])) return null;
+  return [entry[0], scrubSpanEntryValue(entry)];
 }
 
 function scrubSpanAttributes(
@@ -212,7 +205,7 @@ function scrubSpanAttributes(
 ): Record<string, unknown> {
   const entries = Object.entries(attributes)
     .map(scrubSpanEntry)
-    .filter((entry): entry is [string, unknown] => entry !== null);
+    .filter((entry): entry is RecordEntry => entry !== null);
   return Object.fromEntries(entries);
 }
 
