@@ -35,6 +35,7 @@ const UNIT_TEST_SCRIPTS: readonly string[] = [
   'verify-statsf1.ts',
   'verify-publish-guard.ts',
   'verify-http-router.ts',
+  'verify-sentry.ts',
 ];
 
 // Guard against accidentally leaving new verify-*.ts scripts unwired
