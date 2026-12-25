@@ -713,6 +713,9 @@ function testNormalizeScheduleRaces() {
     { season: '2026', round: '1', raceName: 'Bahrain Grand Prix in Malaysia' } as any,
     { season: '2026', round: '2', raceName: 'Barcelona Grand Prix' } as any,
     { season: '2021', round: '20', raceName: 'Brazilian Grand Prix' } as any,
+    { season: '2026', round: '20', raceName: 'Brazilian Grand Prix' } as any,
+    { season: '2026', round: '20', raceName: 'Sao Paulo Grand Prix' } as any,
+    { season: '2020', round: '17', raceName: 'Brazilian Grand Prix' } as any,
     { season: '2025', round: '1', raceName: 'Bahrain Grand Prix in Malaysia' } as any,
     { season: '2026', round: '3', raceName: 'Australian Grand Prix' } as any,
   ];
@@ -721,7 +724,12 @@ function testNormalizeScheduleRaces() {
   assert(normalized2026[0].raceName === 'Bahrain Grand Prix', 'Bahrain GP in Malaysia should normalize to Bahrain Grand Prix in 2026');
   assert(normalized2026[1].raceName === 'Barcelona-Catalunya Grand Prix', 'Barcelona GP should normalize to Barcelona-Catalunya Grand Prix in 2026');
   assert(normalized2026[2].raceName === 'São Paulo Grand Prix', 'Brazilian GP should normalize to São Paulo Grand Prix in >=2021');
-  assert(normalized2026[4].raceName === 'Australian Grand Prix', 'Australian GP should remain unchanged');
+  assert(normalized2026[3].raceName === 'São Paulo Grand Prix', '2026 Brazilian GP should normalize to São Paulo Grand Prix');
+  assert(normalized2026[4].raceName === 'São Paulo Grand Prix', '2026 unaccented Sao Paulo GP should normalize to São Paulo Grand Prix');
+  assert(normalized2026[7].raceName === 'Australian Grand Prix', 'Australian GP should remain unchanged');
+
+  const normalized2020 = normalizeScheduleRaces(races, 2020);
+  assert(normalized2020[5].raceName === 'Brazilian Grand Prix', 'Brazilian GP should remain Brazilian Grand Prix prior to 2021');
 
   const normalized2025 = normalizeScheduleRaces(races, 2025);
   assert(normalized2025[0].raceName === 'Bahrain Grand Prix in Malaysia', 'Bahrain GP in Malaysia should only override in 2026');
