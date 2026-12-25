@@ -19,6 +19,7 @@ import path from "node:path";
 
 const DEFAULT_ORG = "synverse";
 const DEFAULT_PROJECT = "f1-fandom";
+const WRANGLER_CONFIG = "wrangler.toml";
 const OUT_DIR = path.resolve(process.cwd(), ".wrangler", "sentry-dist");
 
 const authToken = process.env.SENTRY_AUTH_TOKEN?.trim();
@@ -50,21 +51,25 @@ function run(cmd, cmdArgs, env = process.env) {
 
 try {
   if (!skipDeploy) {
-    const wranglerArgs = ["deploy", `--outdir=${OUT_DIR}`];
-    if (dryRun) wranglerArgs.push("--dry-run");
-    run(wranglerBin, wranglerArgs);
+    run(wranglerBin, ["deploy", "--dry-run", `--outdir=${OUT_DIR}`]);
   }
 
+  // Inject Debug IDs BEFORE uploading and deploying so runtime stack traces match uploaded sourcemaps.
+  run(sentryBin, ["sourcemaps", "inject", OUT_DIR], {
+    ...process.env,
+    SENTRY_AUTH_TOKEN: authToken,
+    SENTRY_ORG: org,
+    SENTRY_PROJECT: project,
+  });
+
   if (dryRun) {
-    console.log(`[sentry] Dry run complete; sourcemaps emitted to ${OUT_DIR} (upload skipped).`);
+    console.log(`[sentry] Dry run complete; Debug-ID-injected sourcemaps emitted to ${OUT_DIR} (upload/deploy skipped).`);
     process.exit(0);
   }
 
   const sentryArgs = ["sourcemaps", "upload", OUT_DIR, "--no-rewrite"];
   if (release) {
     sentryArgs.push("--release", release);
-  } else {
-    console.warn("[sentry] SENTRY_RELEASE is not set; uploading sourcemaps without an explicit release.");
   }
 
   run(sentryBin, sentryArgs, {
@@ -73,6 +78,11 @@ try {
     SENTRY_ORG: org,
     SENTRY_PROJECT: project,
   });
+
+  if (!skipDeploy) {
+    // Deploy the exact Debug-ID-injected Worker bundle.
+    run(wranglerBin, ["deploy", path.join(OUT_DIR, "index.js"), "--config", WRANGLER_CONFIG, "--no-bundle"]);
+  }
 } finally {
   if (!dryRun && !skipDeploy) {
     rmSync(OUT_DIR, { recursive: true, force: true });
