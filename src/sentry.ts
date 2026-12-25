@@ -129,14 +129,107 @@ function shouldDropSpanAttribute(key: string): boolean {
   return SENSITIVE_KEY_PATTERN.test(lower);
 }
 
+type SentryErrorEvent = Parameters<NonNullable<CloudflareOptions['beforeSend']>>[0];
+type SentryStreamedSpan = Parameters<NonNullable<CloudflareOptions['beforeSendSpan']>>[0];
+
+function scrubRequest(request: SentryErrorEvent['request']): void {
+  if (!request) return;
+  delete request.cookies;
+  delete request.headers;
+  delete request.data;
+  delete request.query_string;
+  delete request.env;
+  if (typeof request.url === 'string') {
+    request.url = stripUrlQueryAndHash(request.url);
+  }
+}
+
+function scrubExceptionValues(exception: SentryErrorEvent['exception']): void {
+  if (!exception?.values) return;
+  for (const exc of exception.values) {
+    if (typeof exc.value === 'string') {
+      exc.value = scrubSensitiveText(exc.value);
+    }
+  }
+}
+
+function scrubContexts(
+  contexts: SentryErrorEvent['contexts']
+): SentryErrorEvent['contexts'] {
+  if (!contexts || typeof contexts !== 'object') return contexts;
+  const cleanedContexts = { ...contexts };
+  if (cleanedContexts.request && typeof cleanedContexts.request === 'object') {
+    cleanedContexts.request = scrubRecord(
+      cleanedContexts.request as Record<string, unknown>
+    );
+  }
+  return cleanedContexts;
+}
+
+function scrubEvent(event: SentryErrorEvent): SentryErrorEvent {
+  delete event.user;
+  scrubRequest(event.request);
+
+  if (typeof event.transaction === 'string') {
+    event.transaction = stripUrlQueryAndHash(event.transaction);
+  }
+  if (typeof event.message === 'string') {
+    event.message = scrubSensitiveText(event.message);
+  }
+
+  scrubExceptionValues(event.exception);
+
+  if (Array.isArray(event.breadcrumbs)) {
+    event.breadcrumbs = event.breadcrumbs.map(scrubBreadcrumb);
+  }
+  if (event.extra && typeof event.extra === 'object') {
+    event.extra = scrubRecord(event.extra as Record<string, unknown>);
+  }
+  event.contexts = scrubContexts(event.contexts);
+
+  return event;
+}
+
+function scrubSpanAttributes(
+  attributes: Record<string, unknown>
+): Record<string, unknown> {
+  const cleanedAttrs: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(attributes)) {
+    if (shouldDropSpanAttribute(key)) continue;
+    if (typeof value !== 'string') {
+      cleanedAttrs[key] = value;
+      continue;
+    }
+    cleanedAttrs[key] = URL_LIKE_ATTR_KEYS.has(key.toLowerCase())
+      ? stripUrlQueryAndHash(value)
+      : scrubSensitiveText(value);
+  }
+  return cleanedAttrs;
+}
+
+function scrubSpan(span: SentryStreamedSpan): SentryStreamedSpan {
+  const next = { ...span };
+  if (typeof next.name === 'string') {
+    next.name = stripUrlQueryAndHash(next.name);
+  }
+  if (next.attributes && typeof next.attributes === 'object') {
+    next.attributes = scrubSpanAttributes(
+      next.attributes as Record<string, unknown>
+    );
+  }
+  return next;
+}
+
 export function createSentryOptions(env: SentryEnv): CloudflareOptions {
   const environment = env.SENTRY_ENVIRONMENT || 'production';
   const dsn = env.SENTRY_DSN || undefined;
+  const release = env.CF_VERSION_METADATA?.id;
 
   return {
     dsn,
     enabled: Boolean(dsn),
     environment,
+    ...(release ? { release } : {}),
     tracesSampleRate: environment === 'development' ? 1.0 : 0.1,
     dataCollection: {
       userInfo: false,
@@ -151,84 +244,8 @@ export function createSentryOptions(env: SentryEnv): CloudflareOptions {
       queues: false,
       stackFrameVariables: false,
     },
-    beforeSend(event) {
-      delete event.user;
-
-      if (event.request) {
-        delete event.request.cookies;
-        delete event.request.headers;
-        delete event.request.data;
-        delete event.request.query_string;
-        delete event.request.env;
-        if (typeof event.request.url === 'string') {
-          event.request.url = stripUrlQueryAndHash(event.request.url);
-        }
-      }
-
-      if (typeof event.transaction === 'string') {
-        event.transaction = stripUrlQueryAndHash(event.transaction);
-      }
-
-      if (typeof event.message === 'string') {
-        event.message = scrubSensitiveText(event.message);
-      }
-
-      if (event.exception?.values) {
-        for (const exc of event.exception.values) {
-          if (typeof exc.value === 'string') {
-            exc.value = scrubSensitiveText(exc.value);
-          }
-        }
-      }
-
-      if (Array.isArray(event.breadcrumbs)) {
-        event.breadcrumbs = event.breadcrumbs.map((crumb) =>
-          scrubBreadcrumb(crumb)
-        );
-      }
-
-      if (event.extra && typeof event.extra === 'object') {
-        event.extra = scrubRecord(event.extra as Record<string, unknown>);
-      }
-
-      if (event.contexts && typeof event.contexts === 'object') {
-        const cleanedContexts = { ...event.contexts };
-        if (
-          cleanedContexts.request &&
-          typeof cleanedContexts.request === 'object'
-        ) {
-          cleanedContexts.request = scrubRecord(
-            cleanedContexts.request as Record<string, unknown>
-          );
-        }
-        event.contexts = cleanedContexts;
-      }
-
-      return event;
-    },
-    beforeBreadcrumb(breadcrumb) {
-      return scrubBreadcrumb(breadcrumb);
-    },
-    beforeSendSpan(span) {
-      const next = { ...span };
-      if (typeof next.name === 'string') {
-        next.name = stripUrlQueryAndHash(next.name);
-      }
-      if (next.attributes && typeof next.attributes === 'object') {
-        const cleanedAttrs: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(next.attributes)) {
-          if (shouldDropSpanAttribute(key)) continue;
-          if (typeof value === 'string') {
-            cleanedAttrs[key] = URL_LIKE_ATTR_KEYS.has(key.toLowerCase())
-              ? stripUrlQueryAndHash(value)
-              : scrubSensitiveText(value);
-          } else {
-            cleanedAttrs[key] = value;
-          }
-        }
-        next.attributes = cleanedAttrs;
-      }
-      return next;
-    },
+    beforeSend: scrubEvent,
+    beforeBreadcrumb: scrubBreadcrumb,
+    beforeSendSpan: scrubSpan,
   };
 }

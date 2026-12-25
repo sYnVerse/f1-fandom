@@ -92,4 +92,60 @@ assert.equal(crumb?.data?.url, 'https://f1.example/api');
 assert.equal(crumb?.data?.authorization, undefined);
 assert.equal(crumb?.data?.status_code, 500);
 
+// 7. release comes from CF_VERSION_METADATA.id when present
+assert.equal(optsOff.release, undefined);
+const optsWithRelease = createSentryOptions({
+  SENTRY_DSN: 'https://key@example.ingest.us.sentry.io/1',
+  CF_VERSION_METADATA: { id: 'ver-123', tag: '', timestamp: '2026-12-25T00:00:00Z' },
+});
+assert.equal(optsWithRelease.release, 'ver-123');
+
+// 8. beforeSendSpan drops sensitive/prefix/exact attrs, strips URL query/hash, preserves status_code
+assert.ok(optsOn.beforeSendSpan);
+const span = optsOn.beforeSendSpan({
+  trace_id: '0123456789abcdef0123456789abcdef',
+  span_id: '0123456789abcdef',
+  name: 'GET /api/sync?token=abc#frag',
+  start_timestamp: 1000,
+  status: 'ok',
+  is_segment: true,
+  attributes: {
+    'url.query': 'token=abc',
+    'db.statement': 'SELECT * FROM secrets',
+    'client.address': '203.0.113.10',
+    'http.request.header.cookie': 'sid=secret',
+    'http.response.header.set-cookie': 'sid=next',
+    'db.query.parameter.0': 'pw',
+    'user.email': 'alice@example.com',
+    turnstile_token: 'tt-secret',
+    'url.full': 'https://f1.example/api/sync?token=abc#frag',
+    'http.url': 'https://f1.example/api/race?secret=1#top',
+    'http.target': '/api/sync?lgpassword=pw#h',
+    description: 'https://f1.example/hook?key=123#end',
+    'sentry.op': 'http.server',
+    'http.note': 'Bearer secret-tok',
+    status_code: 200,
+    'http.status_code': 200,
+    'http.response.status_code': 200,
+  },
+});
+assert.equal(span.name, 'GET /api/sync');
+assert.equal('url.query' in span.attributes, false);
+assert.equal('db.statement' in span.attributes, false);
+assert.equal('client.address' in span.attributes, false);
+assert.equal('http.request.header.cookie' in span.attributes, false);
+assert.equal('http.response.header.set-cookie' in span.attributes, false);
+assert.equal('db.query.parameter.0' in span.attributes, false);
+assert.equal('user.email' in span.attributes, false);
+assert.equal('turnstile_token' in span.attributes, false);
+assert.equal(span.attributes['url.full'], 'https://f1.example/api/sync');
+assert.equal(span.attributes['http.url'], 'https://f1.example/api/race');
+assert.equal(span.attributes['http.target'], '/api/sync');
+assert.equal(span.attributes.description, 'https://f1.example/hook');
+assert.equal(span.attributes['sentry.op'], 'http.server');
+assert.equal(span.attributes['http.note'], 'Bearer [Filtered]');
+assert.equal(span.attributes.status_code, 200);
+assert.equal(span.attributes['http.status_code'], 200);
+assert.equal(span.attributes['http.response.status_code'], 200);
+
 console.log('verify-sentry: PASS');

@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 /**
- * Builds/deploys the Worker with Wrangler and uploads sourcemaps to Sentry
- * ONLY when SENTRY_AUTH_TOKEN is set. Skips cleanly otherwise.
+ * Emits the Worker bundle + sourcemaps, injects Sentry Debug IDs, uploads
+ * sourcemaps to Sentry, and deploys the injected bundle with `--no-bundle`
+ * ONLY when SENTRY_AUTH_TOKEN is set.
+ *
+ * When SENTRY_AUTH_TOKEN is unset, this script logs a skip message and exits
+ * 0 immediately without building, injecting, uploading, or deploying
+ * (including when `--dry-run` is passed).
  *
  * Environment variables:
- *   SENTRY_AUTH_TOKEN  Required to upload sourcemaps (skips cleanly if unset)
+ *   SENTRY_AUTH_TOKEN  Required to run (exits 0 with a message if unset)
  *   SENTRY_ORG         Sentry org slug (default: "synverse")
  *   SENTRY_PROJECT     Sentry project slug (default: "f1-fandom")
  *   SENTRY_RELEASE     Optional explicit release identifier
  *
  * Flags:
- *   --dry-run          Emit bundle + sourcemaps without deploying or uploading
- *   --skip-deploy      Upload sourcemaps from an existing .wrangler/sentry-dist directory
+ *   --dry-run          Emit bundle + Debug-ID-injected sourcemaps without uploading or deploying
+ *   --skip-deploy      Inject Debug IDs and upload sourcemaps from an existing .wrangler/sentry-dist directory
  */
 import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
@@ -35,12 +40,18 @@ const org = process.env.SENTRY_ORG?.trim() || DEFAULT_ORG;
 const project = process.env.SENTRY_PROJECT?.trim() || DEFAULT_PROJECT;
 const release = process.env.SENTRY_RELEASE?.trim();
 
+const isWin = process.platform === "win32";
 const binDir = path.resolve(process.cwd(), "node_modules", ".bin");
-const wranglerBin = path.join(binDir, "wrangler");
-const sentryBin = path.join(binDir, "sentry");
+const wranglerBin = path.join(binDir, isWin ? "wrangler.cmd" : "wrangler");
+const sentryBin = path.join(binDir, isWin ? "sentry.cmd" : "sentry");
 
 function run(cmd, cmdArgs, env = process.env) {
-  const result = spawnSync(cmd, cmdArgs, { stdio: "inherit", env });
+  const command = isWin && cmd.includes(" ") ? `"${cmd}"` : cmd;
+  const result = spawnSync(command, cmdArgs, {
+    stdio: "inherit",
+    env,
+    shell: isWin,
+  });
   if (result.error) {
     throw result.error;
   }
