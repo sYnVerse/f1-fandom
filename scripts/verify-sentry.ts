@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { createSentryOptions, scrubSensitiveText, stripUrlQueryAndHash } from '../src/sentry';
+
+// 1. Disabled when SENTRY_DSN missing or empty
+const optsOff = createSentryOptions({});
+assert.equal(optsOff.enabled, false);
+assert.equal(optsOff.dsn, undefined);
+assert.equal(optsOff.environment, 'production');
+assert.equal(optsOff.tracesSampleRate, 0.1);
+
+// 2. All 11 dataCollection categories explicitly disabled
+assert.deepEqual(optsOff.dataCollection, {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: false,
+  httpBodies: [],
+  urlQueryParams: false,
+  graphQL: { document: false, variables: false },
+  genAI: { inputs: false, outputs: false },
+  mcp: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  stackFrameVariables: false,
+});
+
+// 3. URL query & hash stripping
+assert.equal(
+  stripUrlQueryAndHash('https://f1.example/api?token=abc&foo=bar#frag'),
+  'https://f1.example/api'
+);
+
+// 4. Text scrubbing
+const scrubbed = scrubSensitiveText(
+  'Bot failed Bearer secret-tok at https://f1.example/api?lgpassword=pw lgtoken=tok alice@example.com'
+);
+assert.equal(scrubbed.includes('secret-tok'), false);
+assert.equal(scrubbed.includes('lgpassword=pw'), false);
+assert.equal(scrubbed.includes('lgtoken=tok'), false);
+assert.equal(scrubbed.includes('alice@example.com'), false);
+
+// 5. beforeSend strips user, request fields, query params, and secrets
+const optsOn = createSentryOptions({
+  SENTRY_DSN: 'https://key@example.ingest.us.sentry.io/1',
+  SENTRY_ENVIRONMENT: 'development',
+});
+assert.equal(optsOn.enabled, true);
+assert.equal(optsOn.tracesSampleRate, 1.0);
+assert.ok(optsOn.beforeSend);
+const event = optsOn.beforeSend(
+  {
+    type: undefined,
+    user: { id: 'u1', email: 'alice@example.com', ip_address: '1.2.3.4' },
+    transaction: 'GET /api/sync?token=abc',
+    request: {
+      url: 'https://f1.example/api/sync?token=abc#h',
+      cookies: { sid: 's' },
+      headers: { authorization: 'Bearer secret' },
+      data: { password: 'pw' },
+      query_string: 'token=abc',
+      env: { WIKI_BOT_PASSWORD: 'pw' },
+    },
+    extra: {
+      turnstile_token: 'tt',
+      ok_flag: true,
+    },
+  },
+  {}
+);
+assert.ok(event && !(event instanceof Promise));
+assert.equal(event.user, undefined);
+assert.equal(event.transaction, 'GET /api/sync');
+assert.equal(event.request?.url, 'https://f1.example/api/sync');
+assert.equal(event.request?.cookies, undefined);
+assert.equal(event.request?.headers, undefined);
+assert.equal(event.request?.data, undefined);
+assert.equal(event.request?.query_string, undefined);
+assert.equal(event.request?.env, undefined);
+assert.equal(event.extra?.turnstile_token, undefined);
+assert.equal(event.extra?.ok_flag, true);
+
+// 6. beforeBreadcrumb scrubs URLs and sensitive keys
+assert.ok(optsOn.beforeBreadcrumb);
+const crumb = optsOn.beforeBreadcrumb({
+  category: 'fetch',
+  data: {
+    url: 'https://f1.example/api?secret=xyz',
+    authorization: 'Bearer abc',
+    status_code: 500,
+  },
+});
+assert.equal(crumb?.data?.url, 'https://f1.example/api');
+assert.equal(crumb?.data?.authorization, undefined);
+assert.equal(crumb?.data?.status_code, 500);
+
+console.log('verify-sentry: PASS');

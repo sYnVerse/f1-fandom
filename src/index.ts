@@ -1,3 +1,5 @@
+import * as Sentry from '@sentry/cloudflare';
+import { createSentryOptions } from './sentry';
 import { frontendHtml } from './frontend-html';
 import { pageContainsHeader, extractBackgroundTemplates } from './wikitext-parse';
 import { 
@@ -278,8 +280,10 @@ async function verifyTurnstile(token: string, secretKey: string | undefined, req
 }
 
 // Router and Handler
-export default {
-  async fetch(request: Request, _env: any, _ctx: any): Promise<Response> {
+export default Sentry.withSentry(
+  createSentryOptions,
+  {
+    async fetch(request: Request, _env: any, _ctx: any): Promise<Response> {
     const url = new URL(request.url);
     const method = request.method;
 
@@ -2224,7 +2228,8 @@ export default {
       await endKvInvocation(env.F1_WIKI_STATE);
     }
   }
-};
+  }
+);
 
 // --- HELPER FUNCTIONS FOR SCHEDULED SYNC ---
 

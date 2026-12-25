@@ -4,6 +4,7 @@ dist/
 *.log
 scratch/
 .env
+.dev.vars
 __pycache__/
 graphify-out/cost.json
 graphify-out/cache
