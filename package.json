@@ -14,11 +14,11 @@
     "test:all": "npm test && npm run test:e2e"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20240320.0",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@playwright/test": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^5.4.3",
-    "wrangler": "^4.95.0"
+    "wrangler": "^4.177.0"
   },
   "dependencies": {
     "unpdf": "^1.8.1"
