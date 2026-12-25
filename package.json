@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@sentry/cloudflare": "^11.29.0",
-    "unpdf": "^1.8.1"
+    "unpdf": "^3.0.0"
   },
   "license": "AGPL-3.0-or-later"
 }
