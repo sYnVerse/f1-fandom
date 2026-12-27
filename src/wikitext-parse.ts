@@ -41,22 +41,24 @@ export interface SectionRange {
   headingLine: string;
 }
 
+function findNextHeadingLine(lines: string[], fromIndex: number): number {
+  for (let j = fromIndex; j < lines.length; j++) {
+    if (isWikiHeadingLine(lines[j])) return j;
+  }
+  return lines.length;
+}
+
 export function findSectionRanges(fullText: string, header: string): SectionRange[] {
   const lines = splitLines(fullText);
   const ranges: SectionRange[] = [];
 
   for (let i = 0; i < lines.length; i++) {
     if (!sectionHeadingMatches(lines[i], header)) continue;
-
-    let endLine = lines.length;
-    for (let j = i + 1; j < lines.length; j++) {
-      if (isWikiHeadingLine(lines[j])) {
-        endLine = j;
-        break;
-      }
-    }
-
-    ranges.push({ startLine: i, endLine, headingLine: lines[i] });
+    ranges.push({
+      startLine: i,
+      endLine: findNextHeadingLine(lines, i + 1),
+      headingLine: lines[i],
+    });
   }
 
   return ranges;
@@ -74,67 +76,82 @@ export function stripLeadingHeadingFromContent(content: string): string {
   return content.trim();
 }
 
-export function stripWikiComments(text: string): string {
+function stripDelimitedRanges(
+  text: string,
+  openToken: string,
+  findEnd: (input: string, start: number) => number
+): string {
   let result = '';
   let i = 0;
   while (i < text.length) {
-    const start = text.indexOf('<!--', i);
-    if (start === -1) {
-      result += text.slice(i);
-      break;
-    }
+    const start = text.indexOf(openToken, i);
+    if (start === -1) return result + text.slice(i);
     result += text.slice(i, start);
-    const end = text.indexOf('-->', start + 4);
-    if (end === -1) break;
-    i = end + 3;
+    const end = findEnd(text, start);
+    if (end === -1) return result;
+    i = Math.min(end, text.length);
   }
   return result;
+}
+
+export function stripWikiComments(text: string): string {
+  return stripDelimitedRanges(text, '<!--', (input, start) => {
+    const closeIdx = input.indexOf('-->', start + 4);
+    return closeIdx === -1 ? -1 : closeIdx + 3;
+  });
+}
+
+function advanceTemplateDepth(pair: string, depth: number): number {
+  if (pair === '{{') return depth + 1;
+  if (pair === '}}') return depth - 1;
+  return depth;
+}
+
+function findBalancedTemplateEnd(text: string, start: number): number {
+  let depth = 0;
+  let j = start;
+  while (j < text.length - 1) {
+    const pair = text.slice(j, j + 2);
+    const nextDepth = advanceTemplateDepth(pair, depth);
+    if (nextDepth === depth) {
+      j++;
+      continue;
+    }
+    depth = nextDepth;
+    j += 2;
+    if (depth === 0) return j;
+  }
+  return j;
 }
 
 export function stripWikiTemplates(text: string): string {
-  let result = '';
-  let i = 0;
-  while (i < text.length) {
-    const start = text.indexOf('{{', i);
-    if (start === -1) {
-      result += text.slice(i);
-      break;
-    }
-    result += text.slice(i, start);
-    let depth = 0;
-    let j = start;
-    while (j < text.length - 1) {
-      if (text[j] === '{' && text[j + 1] === '{') {
-        depth++;
-        j += 2;
-      } else if (text[j] === '}' && text[j + 1] === '}') {
-        depth--;
-        j += 2;
-        if (depth === 0) break;
-      } else {
-        j++;
-      }
-    }
-    i = j < text.length ? j : text.length;
-  }
-  return result;
+  return stripDelimitedRanges(text, '{{', findBalancedTemplateEnd);
 }
 
-/** Parse a `| name = value` template/stat line, preserving spacing for rebuild. */
-export function parsePipeParamLine(line: string): {
+export interface PipeParamLineParts {
   prefix: string;
   name: string;
   separator: string;
   value: string;
   suffix: string;
-} | null {
-  let start = 0;
-  while (start < line.length && (line[start] === ' ' || line[start] === '\t')) start++;
-  if (line[start] !== '|') return null;
-  let prefixEnd = start + 1;
-  while (prefixEnd < line.length && (line[prefixEnd] === ' ' || line[prefixEnd] === '\t')) prefixEnd++;
-  const prefix = line.slice(start, prefixEnd);
+}
 
+function skipHorizontalWhitespace(line: string, from: number): number {
+  let idx = from;
+  while (idx < line.length) {
+    const ch = line[idx];
+    if (ch !== ' ' && ch !== '\t') break;
+    idx++;
+  }
+  return idx;
+}
+
+/** Parse a `| name = value` template/stat line, preserving spacing for rebuild. */
+export function parsePipeParamLine(line: string): PipeParamLineParts | null {
+  const start = skipHorizontalWhitespace(line, 0);
+  if (line[start] !== '|') return null;
+
+  const prefixEnd = skipHorizontalWhitespace(line, start + 1);
   const eqIndex = line.indexOf('=', prefixEnd);
   if (eqIndex === -1) return null;
 
@@ -142,49 +159,38 @@ export function parsePipeParamLine(line: string): {
   const nameStart = line.indexOf(name, prefixEnd);
   if (nameStart === -1) return null;
 
-  const separator = line.slice(nameStart + name.length, eqIndex + 1);
   const afterEq = line.slice(eqIndex + 1);
   const valueEnd = afterEq.trimEnd();
-  const value = valueEnd.trim();
-  const suffix = afterEq.slice(valueEnd.length);
 
-  return { prefix, name, separator, value, suffix };
+  return {
+    prefix: line.slice(start, prefixEnd),
+    name,
+    separator: line.slice(nameStart + name.length, eqIndex + 1),
+    value: valueEnd.trim(),
+    suffix: afterEq.slice(valueEnd.length),
+  };
 }
 
 export function extractBackgroundTemplates(sectionContent: string): { weatherTemplate: string; tyresTemplate: string } {
-  let weatherTemplate = "";
-  let tyresTemplate = "";
+  let weatherTemplate = '';
+  let tyresTemplate = '';
 
   let i = 0;
   while (i < sectionContent.length) {
     const start = sectionContent.indexOf('{{', i);
-    if (start === -1) {
-      break;
-    }
-    let depth = 0;
-    let j = start;
-    while (j < sectionContent.length - 1) {
-      if (sectionContent[j] === '{' && sectionContent[j + 1] === '{') {
-        depth++;
-        j += 2;
-      } else if (sectionContent[j] === '}' && sectionContent[j + 1] === '}') {
-        depth--;
-        j += 2;
-        if (depth === 0) break;
-      } else {
-        j++;
-      }
-    }
-    const templateContent = sectionContent.slice(start, j);
+    if (start === -1) break;
+
+    const end = findBalancedTemplateEnd(sectionContent, start);
+    const templateContent = sectionContent.slice(start, end);
     const inner = templateContent.slice(2).trim();
-    
+
     if (/^Weather/i.test(inner)) {
       weatherTemplate = templateContent;
     } else if (/^AvailableTyre/i.test(inner)) {
       tyresTemplate = templateContent;
     }
 
-    i = j < sectionContent.length ? j : sectionContent.length;
+    i = Math.min(end, sectionContent.length);
   }
 
   return { weatherTemplate, tyresTemplate };

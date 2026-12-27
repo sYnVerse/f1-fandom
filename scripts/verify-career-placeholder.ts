@@ -28,8 +28,8 @@ const canadianTemplate = `{{#switch:{{{1}}}
 |#default = 
 }}<noinclude>[[Category:2026 Results Templates]]</noinclude>`;
 
-assert(isPlaceholder(emptyTemplate), 'Empty template should be placeholder');
-assert(isPlaceholder(austrianTemplate), 'TD-only template should still be placeholder');
-assert(!isPlaceholder(canadianTemplate), 'Template with race results should not be placeholder');
+assert(isPlaceholder({ wikitext: emptyTemplate }), 'Empty template should be placeholder');
+assert(isPlaceholder({ wikitext: austrianTemplate }), 'TD-only template should still be placeholder');
+assert(!isPlaceholder({ wikitext: canadianTemplate }), 'Template with race results should not be placeholder');
 
 console.log('verify-career-placeholder: all assertions passed');

@@ -1,6 +1,130 @@
 import requests
 import pandas as pd
 
+_ERGAST_BASE = 'http://api.jolpi.ca/ergast/f1'
+_DEFAULT_API_ERROR = 'Cannot connect to Ergast API. Check your inputs.'
+_RESULT_COLUMNS = [
+    'number', 'position', 'positionText', 'grid', 'points', 'driverID', 'driver',
+    'nationality', 'constructorID', 'constructor', 'laps', 'status', 'Time',
+]
+
+
+def _fetch_ergast_json(url, error_message=_DEFAULT_API_ERROR):
+    r = requests.get(url)
+    assert r.status_code == 200, error_message
+    return r.json()
+
+
+def _build_year_only_url(resource, year=None):
+    if year:
+        return f'{_ERGAST_BASE}/{year}/{resource}.json?limit=1000'
+    return f'{_ERGAST_BASE}/{resource}.json?limit=1000'
+
+
+def _build_standings_url(resource, year=None, race=None):
+    if year and race:
+        return f'{_ERGAST_BASE}/{year}/{race}/{resource}.json?limit=1000'
+    if year:
+        return f'{_ERGAST_BASE}/{year}/{resource}.json?limit=1000'
+    return f'{_ERGAST_BASE}/current/{resource}.json?limit=1000'
+
+
+def _build_round_result_url(endpoint, year=None, race=None):
+    if year or race:
+        assert year and race, 'You must specify both a year and a race'
+        return f'{_ERGAST_BASE}/{year}/{race}/{endpoint}.json?limit=1000'
+    return f'{_ERGAST_BASE}/current/last/{endpoint}.json?limit=1000'
+
+
+def _populate_driver_constructor_fields(entry):
+    drive_dict = unpack_lists(entry)
+    driver_info = drive_dict[0]
+    constructor_info = drive_dict[1]
+    entry['driver'] = driver_info['givenName'] + ' ' + driver_info['familyName']
+    entry['driverID'] = driver_info['driverId']
+    entry['nationality'] = driver_info['nationality']
+    entry['constructor'] = constructor_info['name']
+    entry['constructorID'] = constructor_info['constructorId']
+
+
+def _is_missing_grid(driver):
+    grid = driver.get('grid')
+    return grid is None or grid == 'null'
+
+
+def _apply_quali_grid_map(result_dict, quali_map):
+    for driver in result_dict:
+        if _is_missing_grid(driver) and driver.get('driverID') in quali_map:
+            driver['grid'] = str(quali_map[driver['driverID']])
+
+
+def _fill_missing_grid_positions(result_dict, year, race):
+    if not any(_is_missing_grid(driver) for driver in result_dict):
+        return
+    try:
+        quali_df = get_qualifying_result(year, race)
+    except Exception:
+        return
+    if not quali_df.empty:
+        _apply_quali_grid_map(result_dict, dict(zip(quali_df['driverID'], quali_df['position'])))
+
+
+def _get_event_result(endpoint, result_key, year=None, race=None):
+    url = _build_round_result_url(endpoint, year, race)
+    payload = _fetch_ergast_json(url)
+    result_dict = payload['MRData']['RaceTable']['Races'][0][result_key]
+    for driver in result_dict:
+        _populate_driver_constructor_fields(driver)
+    _fill_missing_grid_positions(result_dict, year, race)
+    return pd.DataFrame(result_dict)[_RESULT_COLUMNS]
+
+
+def _flatten_circuit_locations(result):
+    geo = result['Location']
+    result['Latitude'] = [track['lat'] for track in geo]
+    result['Longtitude'] = [track['long'] for track in geo]
+    result['Locality'] = [track['locality'] for track in geo]
+    result['Country'] = [track['country'] for track in geo]
+    return result.drop('Location', axis=1)
+
+
+def _qualifying_columns(first_row):
+    cols = ['number', 'position', 'driverID', 'driver', 'nationality', 'constructorID', 'constructor', 'Q1']
+    if 'Q2' in first_row:
+        cols.append('Q2')
+    if 'Q3' in first_row:
+        cols.append('Q3')
+    return cols
+
+
+def _build_constructor_standings_url(year=None, race=None):
+    if year:
+        assert year >= 1958, 'Constructor standings only available starting 1958'
+    return _build_standings_url('constructorStandings', year, race)
+
+
+def _extract_standings_season_entry(season, list_key, extra_fn):
+    for key, value in season[list_key][0].items():
+        season[key] = value
+    extra_fn(season)
+    del season[list_key]
+
+
+def _apply_driver_season_fields(season):
+    season['driver'] = season['Driver']['givenName'] + ' ' + season['Driver']['familyName']
+    season['nationality'] = season['Driver']['nationality']
+    season['constructorID'] = season['Constructors'][0]['constructorId']
+    season['constructor'] = season['Constructors'][0]['name']
+    del season['Driver']
+    del season['Constructors']
+
+
+def _apply_constructor_season_fields(season):
+    season['constructorID'] = season['Constructor']['constructorId']
+    season['constructor'] = season['Constructor']['name']
+    season['nationality'] = season['Constructor']['nationality']
+    del season['Constructor']
+
 
 def get_drivers(year=None, race=None):
     """
@@ -64,20 +188,9 @@ def get_drivers(year=None, race=None):
 
     [24 rows x 8 columns]
     """
-    if year and race:
-        url = 'http://api.jolpi.ca/ergast/f1/{}/drivers.json?limit=1000'.format(year, race)
-    elif year:
-        url = 'http://api.jolpi.ca/ergast/f1/{}/drivers.json?limit=1000'.format(year, race)
-    else:
-        url = 'http://api.jolpi.ca/ergast/f1/drivers.json?limit=1000'
-    r = requests.get(url)
-
-    if r.status_code != 200:
-        raise AssertionError('Cannot connect to Ergast API')
-    drivers = r.json()
-    result = pd.DataFrame(drivers["MRData"]["DriverTable"]['Drivers'])
-
-    return result
+    url = _build_year_only_url('drivers', year)
+    drivers = _fetch_ergast_json(url, 'Cannot connect to Ergast API')
+    return pd.DataFrame(drivers["MRData"]["DriverTable"]['Drivers'])
 
 
 def get_constructors(year=None, race=None):
@@ -122,19 +235,9 @@ def get_constructors(year=None, race=None):
     8        toyota         http://en.wikipedia.org/wiki/Toyota_Racing    Toyota    Japanese
     9      williams  http://en.wikipedia.org/wiki/Williams_Grand_Pr...  Williams     British
     """
-    if year and race:
-        url = 'http://api.jolpi.ca/ergast/f1/{}/constructors.json?limit=1000'.format(year, race)
-    elif year:
-        url = 'http://api.jolpi.ca/ergast/f1/{}/constructors.json?limit=1000'.format(year, race)
-    else:
-        url = 'http://api.jolpi.ca/ergast/f1/constructors.json?limit=1000'
-
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    constructors = r.json()
-    result = pd.DataFrame(constructors["MRData"]["ConstructorTable"]['Constructors'])
-
-    return result
+    url = _build_year_only_url('constructors', year)
+    constructors = _fetch_ergast_json(url)
+    return pd.DataFrame(constructors["MRData"]["ConstructorTable"]['Constructors'])
 
 
 def get_circuits(year=None, race=None):
@@ -190,32 +293,10 @@ def get_circuits(year=None, race=None):
 
     [16 rows x 7 columns]
     """
-    if year and race:
-        url = 'http://api.jolpi.ca/ergast/f1/{}/circuits.json?limit=1000'.format(year, race)
-    elif year:
-        url = 'http://api.jolpi.ca/ergast/f1/{}/circuits.json?limit=1000'.format(year, race)
-    else:
-        url = 'http://api.jolpi.ca/ergast/f1/circuits.json?limit=1000'
-
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    circuits = r.json()
+    url = _build_year_only_url('circuits', year)
+    circuits = _fetch_ergast_json(url)
     result = pd.DataFrame(circuits["MRData"]["CircuitTable"]["Circuits"])
-
-    # Grabbing latitude, longtitude, locality and country separately
-    geo = result['Location']
-    latitude, longtitude, locality, country = ([] for i in range(4))
-    for track in geo:
-        latitude.append(track['lat'])
-        longtitude.append(track['long'])
-        locality.append(track['locality'])
-        country.append(track['country'])
-    result['Latitude'] = latitude
-    result['Longtitude'] = longtitude
-    result['Locality'] = locality
-    result['Country'] = country
-    result = result.drop('Location', axis=1)
-    return result
+    return _flatten_circuit_locations(result)
 
 
 def find_driverid(firstname, lastname):
@@ -407,46 +488,7 @@ def get_race_result(year=None, race=None):
 
     [20 rows x 13 columns]
     """
-    if year or race:
-        assert year and race, 'You must specify both a year and a race'
-        url = 'http://api.jolpi.ca/ergast/f1/{}/{}/results.json?limit=1000'.format(year, race)
-    else:
-        url = 'http://api.jolpi.ca/ergast/f1/current/last/results.json?limit=1000'
-
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    race_result = r.json()
-    result_dict = race_result["MRData"]['RaceTable']['Races'][0]['Results']
-
-    # Unpack the lists of dicts in result_dict and reformat the result
-    for driver in result_dict:
-        drive_dict = unpack_lists(driver)
-        driver_info = drive_dict[0]
-        constructor_info = drive_dict[1]
-        driver['driver'] = driver_info['givenName'] + ' ' + driver_info['familyName']
-        driver['driverID'] = driver_info['driverId']
-        driver['nationality'] = driver_info['nationality']
-        driver['constructor'] = constructor_info['name']
-        driver['constructorID'] = constructor_info['constructorId']
-
-    # Fallback to qualifying results if grid values are null/None
-    if any(driver.get('grid') is None or driver.get('grid') == 'null' for driver in result_dict):
-        try:
-            quali_df = get_qualifying_result(year, race)
-            if not quali_df.empty:
-                quali_map = dict(zip(quali_df['driverID'], quali_df['position']))
-                for driver in result_dict:
-                    if driver.get('grid') is None or driver.get('grid') == 'null':
-                        driver_id = driver.get('driverID')
-                        if driver_id in quali_map:
-                            driver['grid'] = str(quali_map[driver_id])
-        except Exception as e:
-            pass
-
-    # Select the columns that are relevant to the race result
-    cols = ['number', 'position', 'positionText', 'grid', 'points', 'driverID', 'driver',
-            'nationality', 'constructorID', 'constructor', 'laps', 'status', 'Time']
-    return pd.DataFrame(result_dict)[cols]
+    return _get_event_result('results', 'Results', year, race)
 
 
 def get_qualifying_result(year=None, race=None):
@@ -508,34 +550,16 @@ def get_qualifying_result(year=None, race=None):
     [20 rows x 10 columns]
     """
     if year and race:
-        if year < 1996: raise AssertionError('Qualifying data only available starting from 1996')
-        url = 'http://api.jolpi.ca/ergast/f1/{}/{}/qualifying.json?limit=1000'.format(year, race)
+        assert year >= 1996, 'Qualifying data only available starting from 1996'
+        url = f'{_ERGAST_BASE}/{year}/{race}/qualifying.json?limit=1000'
     else:
-        url = 'http://api.jolpi.ca/ergast/f1/current/last/qualifying.json?limit=1000'
+        url = f'{_ERGAST_BASE}/current/last/qualifying.json?limit=1000'
 
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    race_result = r.json()
+    race_result = _fetch_ergast_json(url)
     result_dict = race_result["MRData"]['RaceTable']['Races'][0]['QualifyingResults']
-
-    # Unpack the lists of dicts in result_dict and reformat the result
     for driver in result_dict:
-        drive_dict = unpack_lists(driver)
-        driver_info = drive_dict[0]
-        constructor_info = drive_dict[1]
-        driver['driver'] = driver_info['givenName'] + ' ' + driver_info['familyName']
-        driver['driverID'] = driver_info['driverId']
-        driver['nationality'] = driver_info['nationality']
-        driver['constructor'] = constructor_info['name']
-        driver['constructorID'] = constructor_info['constructorId']
-
-    # Specify the columns to be returned, taking into account changing qualifying formats
-    cols = ['number', 'position', 'driverID', 'driver', 'nationality', 'constructorID', 'constructor', 'Q1']
-    if 'Q2' in result_dict[0].keys():
-        cols.append('Q2')
-    if 'Q3' in result_dict[0].keys():
-        cols.append('Q3')
-    return pd.DataFrame(result_dict)[cols]
+        _populate_driver_constructor_fields(driver)
+    return pd.DataFrame(result_dict)[_qualifying_columns(result_dict[0])]
 
 
 def get_schedule(year=None):
@@ -580,14 +604,8 @@ def get_schedule(year=None):
 
     [8 rows x 9 columns]
     """
-    if year:
-        url = 'http://api.jolpi.ca/ergast/f1/{}.json?limit=1000'.format(year)
-    else:
-        url = 'http://api.jolpi.ca/ergast/f1/current.json?limit=1000'
-
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    schedule = r.json()['MRData']['RaceTable']['Races']
+    url = f'{_ERGAST_BASE}/{year}.json?limit=1000' if year else f'{_ERGAST_BASE}/current.json?limit=1000'
+    schedule = _fetch_ergast_json(url)['MRData']['RaceTable']['Races']
 
     # Unpack the lists of dicts in result_dict and reformat the result
     for race in schedule:
@@ -648,25 +666,12 @@ def driver_standings(year=None, race=None):
 
     [62 rows x 9 columns]
     """
-    if year and race:
-        url = 'http://api.jolpi.ca/ergast/f1/{}/{}/driverStandings.json?limit=1000'.format(year, race)
-    elif year:
-        url = 'http://api.jolpi.ca/ergast/f1/{}/driverStandings.json?limit=1000'.format(year, race)
-    else:
-        url = 'http://api.jolpi.ca/ergast/f1/current/driverStandings.json?limit=1000'
-
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    driverStandings = r.json()['MRData']['StandingsTable']['StandingsLists'][0]['DriverStandings']
+    url = _build_standings_url('driverStandings', year, race)
+    driverStandings = _fetch_ergast_json(url)['MRData']['StandingsTable']['StandingsLists'][0]['DriverStandings']
 
     for driver in driverStandings:
         driver['driverID'] = driver['Driver']['driverId']
-        driver['driver'] = driver['Driver']['givenName'] + ' ' + driver['Driver']['familyName']
-        driver['nationality'] = driver['Driver']['nationality']
-        driver['constructorID'] = driver['Constructors'][0]['constructorId']
-        driver['constructor'] = driver['Constructors'][0]['name']
-        del driver['Driver']
-        del driver['Constructors']
+        _apply_driver_season_fields(driver)
 
     return pd.DataFrame(driverStandings)
 
@@ -719,19 +724,8 @@ def constructor_standings(year=None, race=None):
     14       15           15      0    0               re               RE      Rhodesian
     15       16           16      0    0  cooper-maserati  Cooper-Maserati        British
     """
-    if year and race:
-        assert year >= 1958, 'Constructor standings only available starting 1958'
-        url = 'http://api.jolpi.ca/ergast/f1/{}/{}/constructorStandings.json?limit=1000'.format(year, race)
-    elif year:
-        if year < 1958:
-            raise AssertionError('Constructor standings only available starting 1958')
-        url = 'http://api.jolpi.ca/ergast/f1/{}/constructorStandings.json?limit=1000'.format(year, race)
-    else:
-        url = 'http://api.jolpi.ca/ergast/f1/current/constructorStandings.json?limit=1000'
-
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    constructorStandings = r.json()['MRData']['StandingsTable']['StandingsLists'][0]['ConstructorStandings']
+    url = _build_constructor_standings_url(year, race)
+    constructorStandings = _fetch_ergast_json(url)['MRData']['StandingsTable']['StandingsLists'][0]['ConstructorStandings']
 
     for constructor in constructorStandings:
         constructor['constructorID'] = constructor['Constructor']['constructorId']
@@ -793,23 +787,10 @@ def query_driver(driverid):
     16   2019    21       12           12     43    0  Kimi Räikkönen     Finnish          alfa  Alfa Romeo
     17   2020    17       16           16      4    0  Kimi Räikkönen     Finnish          alfa  Alfa Romeo
     """
-    url = 'http://api.jolpi.ca/ergast/f1/drivers/{}/driverStandings.json?limit=1000'.format(driverid)
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    seasons = r.json()['MRData']['StandingsTable']['StandingsLists']
-
-    # Extracting data from json
+    url = f'{_ERGAST_BASE}/drivers/{driverid}/driverStandings.json?limit=1000'
+    seasons = _fetch_ergast_json(url)['MRData']['StandingsTable']['StandingsLists']
     for season in seasons:
-        for key, value in season['DriverStandings'][0].items():
-            season[key] = value
-        season['driver'] = season['Driver']['givenName'] + ' ' + season['Driver']['familyName']
-        season['nationality'] = season['Driver']['nationality']
-        season['constructorID'] = season['Constructors'][0]['constructorId']
-        season['constructor'] = season['Constructors'][0]['name']
-        del season['DriverStandings']
-        del season['Driver']
-        del season['Constructors']
-
+        _extract_standings_season_entry(season, 'DriverStandings', _apply_driver_season_fields)
     return pd.DataFrame(seasons)
 
 
@@ -856,21 +837,10 @@ def query_constructor(constructorid):
     9    2019    21        8            8     57    0          alfa  Alfa Romeo     Italian
     10   2020    17        8            8      8    0          alfa  Alfa Romeo     Italian
     """
-    url = 'http://api.jolpi.ca/ergast/f1/constructors/{}/constructorStandings.json?limit=1000'.format(constructorid)
-    r = requests.get(url)
-    assert r.status_code == 200, 'Cannot connect to Ergast API. Check your inputs.'
-    seasons = r.json()['MRData']['StandingsTable']['StandingsLists']
-
-    # Extracting data from json
+    url = f'{_ERGAST_BASE}/constructors/{constructorid}/constructorStandings.json?limit=1000'
+    seasons = _fetch_ergast_json(url)['MRData']['StandingsTable']['StandingsLists']
     for season in seasons:
-        for key, value in season['ConstructorStandings'][0].items():
-            season[key] = value
-        season['constructorID'] = season['Constructor']['constructorId']
-        season['constructor'] = season['Constructor']['name']
-        season['nationality'] = season['Constructor']['nationality']
-        del season['Constructor']
-        del season['ConstructorStandings']
-
+        _extract_standings_season_entry(season, 'ConstructorStandings', _apply_constructor_season_fields)
     return pd.DataFrame(seasons)
 
 
@@ -959,43 +929,4 @@ def get_sprint_result(year=None, race=None):
 
     [20 rows x 13 columns]
     """
-    if year or race:
-        if not (year and race): raise AssertionError('You must specify both a year and a race')
-        url = 'http://api.jolpi.ca/ergast/f1/{}/{}/sprint.json?limit=1000'.format(year, race)
-    else:
-        url = 'http://api.jolpi.ca/ergast/f1/current/last/sprint.json?limit=1000'
-
-    r = requests.get(url)
-    if not r.status_code == 200: raise AssertionError('Cannot connect to Ergast API. Check your inputs.')
-    sprint_result = r.json()
-    result_dict = sprint_result["MRData"]['RaceTable']['Races'][0]['SprintResults']
-
-    # Unpack the lists of dicts in result_dict and reformat the result
-    for driver in result_dict:
-        drive_dict = unpack_lists(driver)
-        driver_info = drive_dict[0]
-        constructor_info = drive_dict[1]
-        driver['driver'] = driver_info['givenName'] + ' ' + driver_info['familyName']
-        driver['driverID'] = driver_info['driverId']
-        driver['nationality'] = driver_info['nationality']
-        driver['constructor'] = constructor_info['name']
-        driver['constructorID'] = constructor_info['constructorId']
-
-    # Fallback to qualifying results if grid values are null/None
-    if any(driver.get('grid') is None or driver.get('grid') == 'null' for driver in result_dict):
-        try:
-            quali_df = get_qualifying_result(year, race)
-            if not quali_df.empty:
-                quali_map = dict(zip(quali_df['driverID'], quali_df['position']))
-                for driver in result_dict:
-                    if driver.get('grid') is None or driver.get('grid') == 'null':
-                        driver_id = driver.get('driverID')
-                        if driver_id in quali_map:
-                            driver['grid'] = str(quali_map[driver_id])
-        except Exception as e:
-            pass
-
-    # Select the columns that are relevant to the race result
-    cols = ['number', 'position', 'positionText', 'grid', 'points', 'driverID', 'driver',
-            'nationality', 'constructorID', 'constructor', 'laps', 'status', 'Time']
-    return pd.DataFrame(result_dict)[cols]
+    return _get_event_result('sprint', 'SprintResults', year, race)

@@ -1,4 +1,10 @@
 import {
+  assertAllowlistedHostname,
+  DEFAULT_ALLOWED_WIKI_HOSTS as ALLOWLIST_DEFAULT_WIKI_HOSTS,
+  resolveAllowedWikiHosts as resolveAllowlistWikiHosts,
+  UrlAllowlistError,
+} from './url-allowlist';
+import {
   findSectionRanges,
   splitLines,
   stripLeadingHeadingFromContent,
@@ -50,7 +56,7 @@ export interface WikiSession {
 }
 
 /** Default F1 Fandom hosts the public wiki read APIs may contact. */
-export const DEFAULT_ALLOWED_WIKI_HOSTS: readonly string[] = ['f1.fandom.com'];
+export const DEFAULT_ALLOWED_WIKI_HOSTS: readonly string[] = ALLOWLIST_DEFAULT_WIKI_HOSTS;
 
 export class WikiDomainError extends Error {
   constructor(message: string) {
@@ -69,48 +75,7 @@ export interface WikiHostAllowlistEnv {
  * and optional comma-separated ALLOWED_WIKI_HOSTS (Cloudflare vars/secrets).
  */
 export function resolveAllowedWikiHosts(env?: WikiHostAllowlistEnv): Set<string> {
-  const hosts = new Set<string>(DEFAULT_ALLOWED_WIKI_HOSTS.map((h) => h.toLowerCase()));
-
-  const addConfiguredHost = (raw: string | undefined) => {
-    if (!raw) return;
-    const trimmed = raw.trim().toLowerCase().replace(/\.$/, '');
-    if (!trimmed) return;
-    // Config must be bare hostnames — ignore URL-shaped values.
-    if (trimmed.includes('://') || trimmed.includes('/') || trimmed.includes('@') || trimmed.includes(':')) {
-      return;
-    }
-    hosts.add(trimmed);
-  };
-
-  addConfiguredHost(env?.DEFAULT_WIKI_DOMAIN);
-  if (env?.ALLOWED_WIKI_HOSTS) {
-    for (const part of env.ALLOWED_WIKI_HOSTS.split(',')) {
-      addConfiguredHost(part);
-    }
-  }
-
-  return hosts;
-}
-
-function isIpLiteralHostname(hostname: string): boolean {
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return true;
-  if (hostname.includes(':')) return true;
-  if (hostname.startsWith('[') && hostname.endsWith(']')) return true;
-  return false;
-}
-
-/** True when the authority includes an explicit port (including default :443). */
-function authorityHasExplicitPort(raw: string): boolean {
-  const withoutScheme = raw.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '');
-  const authority = withoutScheme.split('/')[0].split('?')[0].split('#')[0];
-  if (authority.startsWith('[')) {
-    const end = authority.indexOf(']');
-    if (end === -1) return false;
-    return /^:\d+$/.test(authority.slice(end + 1));
-  }
-  const colon = authority.lastIndexOf(':');
-  if (colon === -1) return false;
-  return /^\d+$/.test(authority.slice(colon + 1));
+  return resolveAllowlistWikiHosts(env);
 }
 
 /**
@@ -121,60 +86,40 @@ export function assertAllowedWikiDomain(
   rawDomain: unknown,
   allowedHosts: ReadonlySet<string>
 ): string {
-  if (typeof rawDomain !== 'string' || !rawDomain.trim()) {
-    throw new WikiDomainError('Wiki domain is required');
-  }
-
-  const trimmed = rawDomain.trim();
-  if (trimmed.includes('@')) {
-    throw new WikiDomainError('Wiki domain must not include userinfo');
-  }
-
-  let url: URL;
   try {
-    // Only treat https:// as an absolute URL. Require :// so bare "host:port"
-    // is not parsed as a custom scheme (e.g. f1.fandom.com:8443).
-    if (/^https:\/\//i.test(trimmed)) {
-      url = new URL(trimmed);
-    } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
-      throw new WikiDomainError('Wiki domain must use https');
-    } else {
-      url = new URL(`https://${trimmed}`);
-    }
+    return assertAllowlistedHostname(rawDomain, allowedHosts);
   } catch (e: any) {
-    if (e instanceof WikiDomainError || e?.name === 'WikiDomainError') throw e;
-    throw new WikiDomainError('Invalid wiki domain');
+    if (e instanceof UrlAllowlistError || e?.name === 'UrlAllowlistError') {
+      throw new WikiDomainError(e.message.replace(/^URL/, 'Wiki domain').replace(/^Value/, 'Wiki domain').replace(/^Host/, 'Wiki domain'));
+    }
+    throw e;
   }
+}
 
-  if (url.protocol !== 'https:') {
-    throw new WikiDomainError('Wiki domain must use https');
-  }
-  if (url.username || url.password) {
-    throw new WikiDomainError('Wiki domain must not include userinfo');
-  }
-  // URL may normalize https://host:443 to an empty port — still reject explicit ports.
-  if (url.port !== '' || authorityHasExplicitPort(trimmed)) {
-    throw new WikiDomainError('Wiki domain must not include a port');
-  }
-  if ((url.pathname && url.pathname !== '/') || url.search || url.hash) {
-    throw new WikiDomainError('Wiki domain must be a hostname only');
-  }
+function isSameOriginRedirectTarget(next: URL, cur: URL): boolean {
+  return (
+    next.protocol === cur.protocol &&
+    next.hostname.toLowerCase() === cur.hostname.toLowerCase() &&
+    next.username === '' &&
+    next.password === '' &&
+    next.port === cur.port
+  );
+}
 
-  let host = url.hostname.toLowerCase();
-  if (host.endsWith('.')) {
-    host = host.slice(0, -1);
+function resolveRedirectUrl(res: Response, current: string): string {
+  const location = res.headers.get('Location');
+  if (!location) {
+    throw new Error(`Redirect without Location (HTTP ${res.status})`);
   }
-
-  if (!host || isIpLiteralHostname(host)) {
-    throw new WikiDomainError('Wiki domain must not be an IP address');
+  const next = new URL(location, current);
+  if (!isSameOriginRedirectTarget(next, new URL(current))) {
+    throw new Error('Redirect to non-allowlisted host rejected');
   }
+  return next.href;
+}
 
-  // Exact match only — blocks f1.fandom.com.evil.com and evil-f1.fandom.com.
-  if (!allowedHosts.has(host)) {
-    throw new WikiDomainError('Wiki domain is not allowlisted');
-  }
-
-  return host;
+function isRedirectStatus(status: number): boolean {
+  return status >= 300 && status < 400;
 }
 
 /** Fetch while allowing only same-host redirects (blocks redirect-based SSRF). */
@@ -184,244 +129,190 @@ async function fetchWithSameHostRedirects(
   maxRedirects = 3
 ): Promise<Response> {
   let current = url;
-
   for (let i = 0; i <= maxRedirects; i++) {
     const res = await fetch(current, { ...init, redirect: 'manual' });
-    if (res.status < 300 || res.status >= 400) {
-      return res;
-    }
-
-    const location = res.headers.get('Location');
-    if (!location) {
-      throw new Error(`Redirect without Location (HTTP ${res.status})`);
-    }
-
-    const next = new URL(location, current);
-    const cur = new URL(current);
-    const nextHost = next.hostname.toLowerCase();
-    const curHost = cur.hostname.toLowerCase();
-
-    if (
-      next.protocol !== cur.protocol ||
-      nextHost !== curHost ||
-      next.username !== '' ||
-      next.password !== '' ||
-      next.port !== cur.port
-    ) {
-      throw new Error('Redirect to non-allowlisted host rejected');
-    }
-
-    current = next.href;
+    if (!isRedirectStatus(res.status)) return res;
+    current = resolveRedirectUrl(res, current);
   }
-
   throw new Error('Too many redirects');
 }
 
 // Get the MediaWiki API URL
 function getApiUrl(domain: string, apiEndpoint?: string): string {
-  if (apiEndpoint) {
-    return apiEndpoint;
-  }
-  // Ensure protocol is present
+  if (apiEndpoint) return apiEndpoint;
   const cleanDomain = domain.replace(/^(https?:\/\/)?/, 'https://');
   return `${cleanDomain}/api.php`;
 }
 
-// Helper to log wiki API calls into Cloudflare KV (buffered per worker invocation)
-async function logApiCall(
-  kv: any,
-  action: string,
-  method: string,
-  url: string,
-  success: boolean,
-  errorReason?: string
-): Promise<void> {
-  if (!kv) return;
+interface WikiApiLogEntry {
+  kv: any;
+  action: string;
+  method: string;
+  url: string;
+  success: boolean;
+  errorReason?: string;
+}
 
+// Helper to log wiki API calls into Cloudflare KV (buffered per worker invocation)
+async function logApiCall(entry: WikiApiLogEntry): Promise<void> {
+  if (!entry.kv) return;
   try {
     bufferApiLog({
-      action,
-      method,
-      url,
-      success,
-      errorReason: errorReason || null,
+      action: entry.action,
+      method: entry.method,
+      url: entry.url,
+      success: entry.success,
+      errorReason: entry.errorReason || null,
     });
   } catch (e: any) {
-    console.error("Failed to buffer wiki API call log:", e.message);
+    console.error('Failed to buffer wiki API call log:', e.message);
   }
+}
+
+function buildWikiHeaders(options: {
+  cookies?: string;
+  proxySecret?: string;
+  contentType?: string;
+}): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (options.contentType) headers['Content-Type'] = options.contentType;
+  if (options.cookies) headers['Cookie'] = options.cookies;
+  if (options.proxySecret) headers['X-Proxy-Secret'] = options.proxySecret;
+  return headers;
+}
+
+function extractCookiesFromResponse(res: Response): string {
+  if (typeof (res.headers as any).getSetCookie === 'function') {
+    return (res.headers as any).getSetCookie()
+      .map((c: string) => c.split(';')[0])
+      .join('; ');
+  }
+  const setCookie = res.headers.get('set-cookie');
+  return setCookie ? setCookie.split(';')[0] : '';
+}
+
+async function loggedWikiFetch(
+  kvState: any,
+  action: string,
+  method: 'GET' | 'POST',
+  url: string,
+  init: RequestInit,
+  inspectSuccess?: (res: Response) => Promise<{ ok: boolean; reason?: string }>
+): Promise<Response> {
+  let success = false;
+  let errorReason = '';
+  try {
+    const res = await fetch(url, init);
+    success = res.ok;
+    if (!res.ok) {
+      errorReason = `HTTP ${res.status}`;
+    } else if (inspectSuccess) {
+      const check = await inspectSuccess(res.clone());
+      success = check.ok;
+      errorReason = check.reason || '';
+    }
+    return res;
+  } catch (e: any) {
+    errorReason = e.message;
+    throw e;
+  } finally {
+    if (kvState) {
+      await logApiCall({ kv: kvState, action, method, url, success, errorReason });
+    }
+  }
+}
+
+async function ensureOkJson(res: Response, failureLabel: string): Promise<any> {
+  if (!res.ok) {
+    const errorText = await res.text().catch(() => '');
+    throw new Error(`${failureLabel} (HTTP ${res.status}): ${errorText}`);
+  }
+  return res.json() as Promise<any>;
+}
+
+async function fetchMediaWikiToken(
+  config: WikiConfig,
+  apiUrl: string,
+  tokenType: 'login' | 'csrf',
+  cookies = ''
+): Promise<{ token: string; res: Response }> {
+  const url = `${apiUrl}?action=query&meta=tokens&type=${tokenType}&format=json`;
+  const headers = buildWikiHeaders({ cookies, proxySecret: config.proxySecret });
+  const label = tokenType === 'login' ? 'Get Login Token' : 'Get CSRF Token';
+  const res = await loggedWikiFetch(config.kvState, label, 'GET', url, { headers });
+  const data = await ensureOkJson(res, `Get ${tokenType} token request failed`);
+  const token = tokenType === 'login' ? data?.query?.tokens?.logintoken : data?.query?.tokens?.csrftoken;
+  if (!token) {
+    throw new Error(`${tokenType === 'login' ? 'Login' : 'CSRF'} token not found in MediaWiki response. Response: ${JSON.stringify(data)}`);
+  }
+  return { token, res };
+}
+
+function inspectLoginResponseData(data: any): { ok: boolean; reason?: string } {
+  const login = data?.login;
+  if (login?.result === 'Success') return { ok: true };
+  return { ok: false, reason: login?.reason || login?.result };
+}
+
+function formatLoginFailureMessage(loginData: any): string {
+  const login = loginData?.login;
+  return login?.reason || login?.result || JSON.stringify(loginData);
+}
+
+async function submitBotCredentials(
+  config: WikiConfig,
+  apiUrl: string,
+  loginToken: string,
+  cookies: string
+): Promise<Response> {
+  const body = new URLSearchParams({
+    action: 'login',
+    lgname: config.username,
+    lgpassword: config.botPassword || '',
+    lgtoken: loginToken,
+    format: 'json',
+  }).toString();
+
+  const headers = buildWikiHeaders({
+    contentType: 'application/x-www-form-urlencoded',
+    cookies,
+    proxySecret: config.proxySecret,
+  });
+
+  const res = await loggedWikiFetch(
+    config.kvState,
+    'Submit Bot Credentials',
+    'POST',
+    apiUrl,
+    { method: 'POST', headers, body },
+    async cloned => inspectLoginResponseData(await cloned.json())
+  );
+
+  const loginData = await ensureOkJson(res, 'Bot credentials submission failed');
+  if (loginData?.login?.result !== 'Success') {
+    throw new Error(`Wiki login failed: ${formatLoginFailureMessage(loginData)}`);
+  }
+  return res;
 }
 
 // Log in and return session cookies and CSRF token
 export async function loginToWiki(config: WikiConfig): Promise<WikiSession> {
-  const apiUrl = getApiUrl(config.domain, config.apiEndpoint);
-  const username = config.username;
-  const password = config.botPassword || '';
-
-  if (!username || !password) {
+  if (!config.username || !config.botPassword) {
     throw new Error('Bot username or password not provided.');
   }
+  const apiUrl = getApiUrl(config.domain, config.apiEndpoint);
+  const { token: loginToken, res: tokenRes } = await fetchMediaWikiToken(config, apiUrl, 'login');
+  const initialCookies = extractCookiesFromResponse(tokenRes);
 
-  // Step 1: Get Login Token
-  const tokenUrl = `${apiUrl}?action=query&meta=tokens&type=login&format=json`;
-  const tokenHeaders: Record<string, string> = {};
-  if (config.proxySecret) {
-    tokenHeaders['X-Proxy-Secret'] = config.proxySecret;
-  }
+  const loginRes = await submitBotCredentials(config, apiUrl, loginToken, initialCookies);
+  const cookies = [initialCookies, extractCookiesFromResponse(loginRes)].filter(Boolean).join('; ');
+  const { token: csrfToken } = await fetchMediaWikiToken(config, apiUrl, 'csrf', cookies);
 
-  let tokenSuccess = false;
-  let tokenErrorReason = '';
-  let tokenRes;
-
-  try {
-    tokenRes = await fetch(tokenUrl, { headers: tokenHeaders });
-    tokenSuccess = tokenRes.ok;
-    if (!tokenRes.ok) {
-      tokenErrorReason = `HTTP ${tokenRes.status}`;
-    }
-  } catch (e: any) {
-    tokenErrorReason = e.message;
-    throw e;
-  } finally {
-    if (config.kvState) {
-      await logApiCall(config.kvState, 'Get Login Token', 'GET', tokenUrl, tokenSuccess, tokenErrorReason);
-    }
-  }
-
-  if (!tokenRes.ok) {
-    const errorText = await tokenRes.text().catch(() => '');
-    throw new Error(`Get login token request failed (HTTP ${tokenRes.status}): ${errorText}`);
-  }
-
-  const tokenData = await tokenRes.json() as any;
-  const loginToken = tokenData?.query?.tokens?.logintoken;
-  if (!loginToken) {
-    throw new Error(`Login token not found in MediaWiki response. Response: ${JSON.stringify(tokenData)}`);
-  }
-
-  // Get cookies from token response if any (some wikis set cookies on token request)
-  let cookies = '';
-  if (typeof (tokenRes.headers as any).getSetCookie === 'function') {
-    cookies = (tokenRes.headers as any).getSetCookie()
-      .map((c: string) => c.split(';')[0])
-      .join('; ');
-  } else {
-    const setCookie = tokenRes.headers.get('set-cookie');
-    if (setCookie) cookies = setCookie.split(';')[0];
-  }
-
-  // Step 2: Submit Credentials
-  const loginParams = new URLSearchParams();
-  loginParams.append('action', 'login');
-  loginParams.append('lgname', username);
-  loginParams.append('lgpassword', password);
-  loginParams.append('lgtoken', loginToken);
-  loginParams.append('format', 'json');
-
-  const loginHeaders: Record<string, string> = {
-    'Content-Type': 'application/x-www-form-urlencoded',
-    'Cookie': cookies,
-  };
-  if (config.proxySecret) {
-    loginHeaders['X-Proxy-Secret'] = config.proxySecret;
-  }
-
-  let loginSuccess = false;
-  let loginErrorReason = '';
-  let loginRes;
-
-  try {
-    loginRes = await fetch(apiUrl, {
-      method: 'POST',
-      headers: loginHeaders,
-      body: loginParams.toString(),
-    });
-    loginSuccess = loginRes.ok;
-    if (!loginRes.ok) {
-      loginErrorReason = `HTTP ${loginRes.status}`;
-    } else {
-      const data = await loginRes.clone().json() as any;
-      if (data?.login?.result !== 'Success') {
-        loginSuccess = false;
-        loginErrorReason = data?.login?.reason || data?.login?.result;
-      }
-    }
-  } catch (e: any) {
-    loginErrorReason = e.message;
-    throw e;
-  } finally {
-    if (config.kvState) {
-      await logApiCall(config.kvState, 'Submit Bot Credentials', 'POST', apiUrl, loginSuccess, loginErrorReason);
-    }
-  }
-
-  if (!loginRes.ok) {
-    const errorText = await loginRes.text().catch(() => '');
-    throw new Error(`Bot credentials submission failed (HTTP ${loginRes.status}): ${errorText}`);
-  }
-
-  const loginData = await loginRes.json() as any;
-  if (loginData?.login?.result !== 'Success') {
-    throw new Error(`Wiki login failed: ${loginData?.login?.reason || loginData?.login?.result || JSON.stringify(loginData)}`);
-  }
-
-  // Append new cookies from login response
-  let loginCookies = '';
-  if (typeof (loginRes.headers as any).getSetCookie === 'function') {
-    loginCookies = (loginRes.headers as any).getSetCookie()
-      .map((c: string) => c.split(';')[0])
-      .join('; ');
-  } else {
-    const setCookie = loginRes.headers.get('set-cookie');
-    if (setCookie) loginCookies = setCookie.split(';')[0];
-  }
-  cookies = [cookies, loginCookies].filter(Boolean).join('; ');
-
-  // Step 3: Get CSRF Token
-  const csrfUrl = `${apiUrl}?action=query&meta=tokens&type=csrf&format=json`;
-  const csrfHeaders: Record<string, string> = {
-    'Cookie': cookies,
-  };
-  if (config.proxySecret) {
-    csrfHeaders['X-Proxy-Secret'] = config.proxySecret;
-  }
-
-  let csrfSuccess = false;
-  let csrfErrorReason = '';
-  let csrfRes;
-
-  try {
-    csrfRes = await fetch(csrfUrl, {
-      headers: csrfHeaders
-    });
-    csrfSuccess = csrfRes.ok;
-    if (!csrfRes.ok) {
-      csrfErrorReason = `HTTP ${csrfRes.status}`;
-    }
-  } catch (e: any) {
-    csrfErrorReason = e.message;
-    throw e;
-  } finally {
-    if (config.kvState) {
-      await logApiCall(config.kvState, 'Get CSRF Token', 'GET', csrfUrl, csrfSuccess, csrfErrorReason);
-    }
-  }
-
-  if (!csrfRes.ok) {
-    const errorText = await csrfRes.text().catch(() => '');
-    throw new Error(`Get CSRF token request failed (HTTP ${csrfRes.status}): ${errorText}`);
-  }
-
-  const csrfData = await csrfRes.json() as any;
-  const csrfToken = csrfData?.query?.tokens?.csrftoken;
-  if (!csrfToken) {
-    throw new Error(`CSRF token not found in MediaWiki response. Response: ${JSON.stringify(csrfData)}`);
-  }
-
-  return { 
-    cookies, 
-    csrfToken, 
-    proxySecret: config.proxySecret, 
-    kvState: config.kvState 
+  return {
+    cookies,
+    csrfToken,
+    proxySecret: config.proxySecret,
+    kvState: config.kvState,
   };
 }
 
@@ -429,6 +320,23 @@ export interface WikiPageContent {
   exists: boolean;
   content: string;
   pageId: number;
+}
+
+function extractFirstRevisionContent(page: any): string {
+  const revisions = page?.revisions;
+  return Array.isArray(revisions) ? (revisions[0]?.['*'] || '') : '';
+}
+
+function parsePageContentResponse(data: any): WikiPageContent {
+  const pages = data?.query?.pages;
+  if (!pages) return { exists: false, content: '', pageId: -1 };
+  const pageId = Object.keys(pages)[0];
+  if (pageId === '-1') return { exists: false, content: '', pageId: -1 };
+  return {
+    exists: true,
+    content: extractFirstRevisionContent(pages[pageId]),
+    pageId: parseInt(pageId, 10),
+  };
 }
 
 // Fetch the page content
@@ -448,37 +356,55 @@ export async function getPageContent(
     rvprop: 'content',
     format: 'json',
   });
-
-  const headers: Record<string, string> = {};
-  if (cookies) {
-    headers['Cookie'] = cookies;
-  }
-  if (proxySecret) {
-    headers['X-Proxy-Secret'] = proxySecret;
-  }
-
+  const headers = buildWikiHeaders({ cookies, proxySecret });
   const res = await fetchWithSameHostRedirects(`${apiUrl}?${params.toString()}`, { headers });
+  return parsePageContentResponse(await ensureOkJson(res, 'Get page content request failed'));
+}
 
-  if (!res.ok) {
-    const errorText = await res.text().catch(() => '');
-    throw new Error(`Get page content request failed (HTTP ${res.status}): ${errorText}`);
+function formatEditSummary(summary: string): string {
+  const plug = '(https://christran.io/f1)';
+  return summary.trimEnd().endsWith(plug) ? summary : `${summary} ${plug}`;
+}
+
+async function recordEditAttemptOutcome(
+  kvState: any,
+  title: string,
+  succeeded: boolean
+): Promise<void> {
+  if (!kvState) return;
+  if (succeeded) {
+    await clearEditFailures(kvState, title);
+  } else {
+    await recordEditFailure(kvState, title);
   }
+}
 
-  const data = await res.json() as any;
-  const pages = data?.query?.pages;
-  if (!pages) {
-    return { exists: false, content: '', pageId: -1 };
+function getEditFailureDetail(editData: any): unknown {
+  if (!editData) return undefined;
+  return editData.edit?.reason || editData.error || editData.edit;
+}
+
+function inspectEditResponseData(editData: any): { ok: boolean; reason?: string } {
+  if (editData?.edit?.result === 'Success') return { ok: true };
+  const detail = getEditFailureDetail(editData);
+  return { ok: false, reason: typeof detail === 'string' ? detail : JSON.stringify(detail) };
+}
+
+function assertEditSucceeded(editData: any): void {
+  const check = inspectEditResponseData(editData);
+  if (!check.ok) {
+    throw new Error(`Wiki edit failed: ${check.reason}`);
   }
+}
 
-  const pageId = Object.keys(pages)[0];
-  if (pageId === '-1') {
-    return { exists: false, content: '', pageId: -1 };
-  }
-
-  const page = pages[pageId];
-  const content = page?.revisions?.[0]?.['*'] || '';
-
-  return { exists: true, content, pageId: parseInt(pageId, 10) };
+interface DeferredEditPayload {
+  domain: string;
+  session: WikiSession;
+  title: string;
+  text: string;
+  summary: string;
+  apiEndpoint?: string;
+  options?: EditPageRetryOptions;
 }
 
 // Edit a wiki page (whole page or section replacement)
@@ -495,68 +421,86 @@ export async function editPage(
   }
 
   const apiUrl = getApiUrl(domain, apiEndpoint);
-  const editParams = new URLSearchParams();
-  editParams.append('action', 'edit');
-  editParams.append('title', title);
-  editParams.append('text', text);
-  const plug = '(https://christran.io/f1)';
-  const fullSummary = summary.includes('https://christran.io/f1') ? summary : `${summary} ${plug}`;
-  editParams.append('summary', fullSummary);
-  editParams.append('token', session.csrfToken);
-  editParams.append('format', 'json');
-  editParams.append('bot', '1'); // mark as bot edit
+  const body = new URLSearchParams({
+    action: 'edit',
+    title,
+    text,
+    summary: formatEditSummary(summary),
+    token: session.csrfToken,
+    format: 'json',
+    bot: '1',
+  }).toString();
+  const headers = buildWikiHeaders({
+    contentType: 'application/x-www-form-urlencoded',
+    cookies: session.cookies,
+    proxySecret: session.proxySecret,
+  });
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/x-www-form-urlencoded',
-    'Cookie': session.cookies,
-  };
-  if (session.proxySecret) {
-    headers['X-Proxy-Secret'] = session.proxySecret;
-  }
-
-  let success = false;
-  let errorReason = '';
-  let res;
-
+  let succeeded = false;
   try {
-    res = await fetch(apiUrl, {
-      method: 'POST',
-      headers: headers,
-      body: editParams.toString(),
-    });
-    success = res.ok;
-    if (!res.ok) {
-      errorReason = `HTTP ${res.status}`;
-    } else {
-      const editData = await res.clone().json() as any;
-      if (editData?.edit?.result !== 'Success') {
-        success = false;
-        errorReason = editData?.edit?.reason || JSON.stringify(editData?.error || editData?.edit);
-      }
-    }
-  } catch (e: any) {
-    errorReason = e.message;
-    throw e;
+    const res = await loggedWikiFetch(
+      session.kvState,
+      `Edit Page: ${title}`,
+      'POST',
+      apiUrl,
+      { method: 'POST', headers, body },
+      async cloned => inspectEditResponseData(await cloned.json())
+    );
+    assertEditSucceeded(await ensureOkJson(res, 'Edit page request failed'));
+    succeeded = true;
   } finally {
-    if (session.kvState) {
-      await logApiCall(session.kvState, `Edit Page: ${title}`, 'POST', apiUrl, success, errorReason);
-      if (success) {
-        await clearEditFailures(session.kvState, title);
-      } else {
-        await recordEditFailure(session.kvState, title);
-      }
-    }
+    await recordEditAttemptOutcome(session.kvState, title, succeeded);
   }
+}
 
-  if (!res.ok) {
-    const errorText = await res.text().catch(() => '');
-    throw new Error(`Edit page request failed (HTTP ${res.status}): ${errorText}`);
-  }
+async function persistDeferredWikiEdit(payload: DeferredEditPayload): Promise<void> {
+  await savePendingWikiEdit(payload.session.kvState, {
+    title: payload.title,
+    text: payload.text,
+    summary: payload.summary,
+    domain: payload.domain,
+    apiEndpoint: payload.apiEndpoint ?? null,
+    gpRound: payload.options?.meta?.gpRound,
+    gpSections: payload.options?.meta?.gpSections,
+    syncKeys: payload.options?.meta?.syncKeys,
+    savedAt: new Date().toISOString(),
+  });
+  // Pending KV replay is the durable retry path — don't let the short
+  // consecutive-failure circuit breaker block future cron replays.
+  await clearEditFailures(payload.session.kvState, payload.title);
+}
 
-  const editData = await res.json() as any;
-  if (editData?.edit?.result !== 'Success') {
-    throw new Error(`Wiki edit failed: ${editData?.edit?.reason || JSON.stringify(editData?.error || editData?.edit)}`);
+async function tryEditOnce(payload: DeferredEditPayload): Promise<{ ok: true } | { ok: false; error: any }> {
+  try {
+    await editPage(payload.domain, payload.session, payload.title, payload.text, payload.summary, payload.apiEndpoint);
+    return { ok: true };
+  } catch (error: any) {
+    if (error instanceof EditBlockedError) throw error;
+    return { ok: false, error };
   }
+}
+
+async function handleExhaustedEditRetry(payload: DeferredEditPayload, error: any): Promise<WikiEditResult> {
+  console.error(`Edit failed again for "${payload.title}" (${error?.message || error}).`);
+  const persistOnFailure = payload.options?.persistOnFailure ?? Boolean(payload.session.kvState);
+  if (persistOnFailure && payload.session.kvState) {
+    await persistDeferredWikiEdit(payload);
+    return 'deferred';
+  }
+  throw error;
+}
+
+async function runEditWithSingleRetry(payload: DeferredEditPayload): Promise<WikiEditResult> {
+  const first = await tryEditOnce(payload);
+  if (first.ok) return 'published';
+
+  const delayMs = payload.options?.retryDelayMs ?? WIKI_EDIT_RETRY_DELAY_MS;
+  const firstMsg = first.error?.message || first.error;
+  console.warn(`Edit failed for "${payload.title}" (${firstMsg}). Retrying in ${delayMs / 1000}s...`);
+  await sleep(delayMs);
+
+  const second = await tryEditOnce(payload);
+  return second.ok ? 'published' : handleExhaustedEditRetry(payload, second.error);
 }
 
 /**
@@ -572,54 +516,7 @@ export async function editPageWithRetry(
   apiEndpoint?: string,
   options?: EditPageRetryOptions
 ): Promise<WikiEditResult> {
-  const persistOnFailure = options?.persistOnFailure ?? !!session.kvState;
-
-  try {
-    await editPage(domain, session, title, text, summary, apiEndpoint);
-    return 'published';
-  } catch (firstError: any) {
-    if (firstError instanceof EditBlockedError) {
-      throw firstError;
-    }
-
-    console.warn(
-      `Edit failed for "${title}" (${firstError?.message || firstError}). Retrying in ${(options?.retryDelayMs ?? WIKI_EDIT_RETRY_DELAY_MS) / 1000}s...`
-    );
-    await sleep(options?.retryDelayMs ?? WIKI_EDIT_RETRY_DELAY_MS);
-
-    try {
-      await editPage(domain, session, title, text, summary, apiEndpoint);
-      return 'published';
-    } catch (secondError: any) {
-      if (secondError instanceof EditBlockedError) {
-        throw secondError;
-      }
-
-      console.error(
-        `Edit failed again for "${title}" (${secondError?.message || secondError}).`
-      );
-
-      if (persistOnFailure && session.kvState) {
-        await savePendingWikiEdit(session.kvState, {
-          title,
-          text,
-          summary,
-          domain,
-          apiEndpoint: apiEndpoint ?? null,
-          gpRound: options?.meta?.gpRound,
-          gpSections: options?.meta?.gpSections,
-          syncKeys: options?.meta?.syncKeys,
-          savedAt: new Date().toISOString(),
-        });
-        // Pending KV replay is the durable retry path — don't let the short
-        // consecutive-failure circuit breaker block future cron replays.
-        await clearEditFailures(session.kvState, title);
-        return 'deferred';
-      }
-
-      throw secondError;
-    }
-  }
+  return runEditWithSingleRetry({ domain, session, title, text, summary, apiEndpoint, options });
 }
 
 export function replaceSectionWikitext(fullText: string, header: string, newContent: string): string {
@@ -662,17 +559,12 @@ export function getSectionContent(fullText: string, header: string): string {
 }
 
 export function isSectionEmptyOrPlaceholder(sectionContent: string): boolean {
-  let text = stripWikiComments(sectionContent);
-  text = stripWikiTemplates(text);
-  text = text.replace(/Images and Videos:\s*/gi, '');
-  text = text.replace(/References:\s*/gi, '');
-  text = text.replace(/<references\s*\/>/gi, '');
-  text = text.trim();
-
-  if (text === '' || text.toLowerCase() === 'tba' || text.toLowerCase() === 'tbd') {
-    return true;
-  }
-
-  return false;
+  const text = stripWikiTemplates(stripWikiComments(sectionContent))
+    .replace(/Images and Videos:\s*/gi, '')
+    .replace(/References:\s*/gi, '')
+    .replace(/<references\s*\/>/gi, '')
+    .trim()
+    .toLowerCase();
+  return text === '' || text === 'tba' || text === 'tbd';
 }
 

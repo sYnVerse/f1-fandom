@@ -47,6 +47,23 @@ const ALLOWED_STATS_TEMPLATES = new Set([
   'Wins',
 ]);
 
+const ALLOWED_TITLE_PATTERNS: readonly RegExp[] = [
+  /^\d{4} .+ Grand Prix$/,
+  /^\d{4} .+ Sprint$/,
+  /^Template:Career Results\/.+$/,
+  /^Template:Career_Results\/.+$/,
+  /^Template:Latest_F1_News(\/.+)?$/,
+  /^Template:Team Drivers\/\d{4}$/,
+  // Sandbox drafts only (placeholder: User:Username/Sandbox)
+  /^User:[^\/\n]+\/Sandbox$/i,
+];
+
+function isAllowedStatsTitle(title: string): boolean {
+  if (!/^Template:Stats\/[A-Za-z0-9 _\-]+$/.test(title)) return false;
+  const name = title.slice('Template:Stats/'.length);
+  return ALLOWED_STATS_TEMPLATES.has(name);
+}
+
 /**
  * Titles the dashboard bot may edit. Matches cron/dashboard targets:
  * GP pages, Career/Stats/Latest templates, and User:.../Sandbox drafts.
@@ -55,24 +72,9 @@ export function isAllowedPublishTitle(title: string): boolean {
   const t = title.trim();
   if (!t || t.length > 300) return false;
   if (/[\n\r\0#<>{}[\]]/.test(t)) return false;
-
-  if (/^\d{4} .+ Grand Prix$/.test(t)) return true;
-  if (/^\d{4} .+ Sprint$/.test(t)) return true;
-
-  if (/^Template:Stats\/[A-Za-z0-9 _\-]+$/.test(t)) {
-    const name = t.slice('Template:Stats/'.length);
-    return ALLOWED_STATS_TEMPLATES.has(name);
-  }
-  if (/^Template:Career Results\/.+$/.test(t)) return true;
-  if (/^Template:Career_Results\/.+$/.test(t)) return true;
   if (t === 'Template:Latest_Data') return true;
-  if (/^Template:Latest_F1_News(\/.+)?$/.test(t)) return true;
-  if (/^Template:Team Drivers\/\d{4}$/.test(t)) return true;
-
-  // Sandbox drafts only (placeholder: User:Username/Sandbox)
-  if (/^User:[^\/\n]+\/Sandbox$/i.test(t)) return true;
-
-  return false;
+  if (isAllowedStatsTitle(t)) return true;
+  return ALLOWED_TITLE_PATTERNS.some((pattern) => pattern.test(t));
 }
 
 export function assertAllowedPublishTitle(title: unknown): string {
@@ -103,6 +105,13 @@ export function assertPublishTextSize(text: unknown): string {
   return text;
 }
 
+function assertStatsTemplateName(name: unknown): string {
+  if (typeof name !== 'string' || !ALLOWED_STATS_TEMPLATES.has(name)) {
+    throw new PublishGuardError(`Stats template not allowlisted: ${String(name)}`);
+  }
+  return name;
+}
+
 export function assertAllowedStatsTemplateNames(names: unknown): string[] {
   if (!Array.isArray(names) || names.length === 0) {
     throw new PublishGuardError('templatesToUpdate must be a non-empty array');
@@ -110,14 +119,7 @@ export function assertAllowedStatsTemplateNames(names: unknown): string[] {
   if (names.length > ALLOWED_STATS_TEMPLATES.size) {
     throw new PublishGuardError('Too many templates in one request');
   }
-  const out: string[] = [];
-  for (const n of names) {
-    if (typeof n !== 'string' || !ALLOWED_STATS_TEMPLATES.has(n)) {
-      throw new PublishGuardError(`Stats template not allowlisted: ${String(n)}`);
-    }
-    out.push(n);
-  }
-  return out;
+  return names.map(assertStatsTemplateName);
 }
 
 export interface PublishCredentialInput {
@@ -133,6 +135,63 @@ export interface ResolvedPublishCredentials {
   password: string;
 }
 
+interface PublishGuardEnv {
+  DEFAULT_WIKI_DOMAIN?: string;
+  ALLOWED_WIKI_HOSTS?: string;
+  WIKI_BOT_USERNAME?: string;
+  WIKI_BOT_PASSWORD?: string;
+  DASHBOARD_OWNER_TOKEN?: string;
+}
+
+function assertOwnerToken(env: PublishGuardEnv, ownerToken: unknown): void {
+  if (!env.DASHBOARD_OWNER_TOKEN) return;
+  if (typeof ownerToken !== 'string' || ownerToken !== env.DASHBOARD_OWNER_TOKEN) {
+    throw new PublishGuardError('Owner token required or invalid', 403);
+  }
+}
+
+function resolveAllowedDomain(env: PublishGuardEnv, rawDomain: unknown): string {
+  try {
+    return assertAllowlistedHostname(rawDomain, resolveAllowedWikiHosts(env));
+  } catch (e: any) {
+    if (e instanceof UrlAllowlistError || e?.name === 'UrlAllowlistError') {
+      throw new PublishGuardError(e.message, 400);
+    }
+    throw e;
+  }
+}
+
+function extractRequiredClientCreds(input: PublishCredentialInput): { username: string; password: string } {
+  const username = typeof input.username === 'string' ? input.username.trim() : '';
+  const password = typeof input.password === 'string' ? input.password : '';
+  if (!username || !password) {
+    throw new PublishGuardError('Bot username and password required', 401);
+  }
+  return { username, password };
+}
+
+function matchConfiguredBot(
+  env: PublishGuardEnv,
+  clientCreds: { username: string; password: string }
+): { username: string; password: string } {
+  if (!env.WIKI_BOT_USERNAME || !env.WIKI_BOT_PASSWORD) {
+    return clientCreds;
+  }
+  const matches =
+    clientCreds.username === env.WIKI_BOT_USERNAME &&
+    clientCreds.password === env.WIKI_BOT_PASSWORD;
+  if (!matches) {
+    throw new PublishGuardError(
+      'Credentials must match the configured wiki bot account',
+      401
+    );
+  }
+  return {
+    username: env.WIKI_BOT_USERNAME,
+    password: env.WIKI_BOT_PASSWORD,
+  };
+}
+
 /**
  * Bind dashboard publishes to the configured bot when secrets exist.
  * - Domain must be allowlisted.
@@ -143,56 +202,14 @@ export interface ResolvedPublishCredentials {
  *   but title/domain/size limits still apply.
  */
 export function resolvePublishCredentials(
-  env: {
-    DEFAULT_WIKI_DOMAIN?: string;
-    ALLOWED_WIKI_HOSTS?: string;
-    WIKI_BOT_USERNAME?: string;
-    WIKI_BOT_PASSWORD?: string;
-    DASHBOARD_OWNER_TOKEN?: string;
-  },
+  env: PublishGuardEnv,
   input: PublishCredentialInput
 ): ResolvedPublishCredentials {
-  if (env.DASHBOARD_OWNER_TOKEN) {
-    if (typeof input.ownerToken !== 'string' || input.ownerToken !== env.DASHBOARD_OWNER_TOKEN) {
-      throw new PublishGuardError('Owner token required or invalid', 403);
-    }
-  }
-
-  let domain: string;
-  try {
-    domain = assertAllowlistedHostname(input.domain, resolveAllowedWikiHosts(env));
-  } catch (e: any) {
-    if (e instanceof UrlAllowlistError || e?.name === 'UrlAllowlistError') {
-      throw new PublishGuardError(e.message, 400);
-    }
-    throw e;
-  }
-
-  const clientUser = typeof input.username === 'string' ? input.username.trim() : '';
-  const clientPass = typeof input.password === 'string' ? input.password : '';
-
-  if (env.WIKI_BOT_USERNAME && env.WIKI_BOT_PASSWORD) {
-    if (!clientUser || !clientPass) {
-      throw new PublishGuardError('Bot username and password required', 401);
-    }
-    if (clientUser !== env.WIKI_BOT_USERNAME || clientPass !== env.WIKI_BOT_PASSWORD) {
-      throw new PublishGuardError(
-        'Credentials must match the configured wiki bot account',
-        401
-      );
-    }
-    return {
-      domain,
-      username: env.WIKI_BOT_USERNAME,
-      password: env.WIKI_BOT_PASSWORD,
-    };
-  }
-
-  if (!clientUser || !clientPass) {
-    throw new PublishGuardError('Bot username and password required', 401);
-  }
-
-  return { domain, username: clientUser, password: clientPass };
+  assertOwnerToken(env, input.ownerToken);
+  const domain = resolveAllowedDomain(env, input.domain);
+  const clientCreds = extractRequiredClientCreds(input);
+  const resolved = matchConfiguredBot(env, clientCreds);
+  return { domain, ...resolved };
 }
 
 function clientIp(request: Request): string {

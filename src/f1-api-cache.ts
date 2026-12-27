@@ -126,81 +126,91 @@ export function shouldRevalidateMismatchedRoundStandings(
   return dataRound > 0 && dataRound !== urlRound;
 }
 
+function isRoundStandingsEndpoint(url: string): boolean {
+  const endpoint = parseRoundEndpoint(url);
+  return endpoint === 'driverStandings' || endpoint === 'constructorStandings';
+}
+
+function isRoundStandingsIncomplete(url: string, data: unknown): boolean {
+  if (!isRoundStandingsEndpoint(url)) return false;
+  const urlRound = parseRoundFromJolpicaUrl(url);
+  const dataRound = getSeasonStandingsRound(data);
+  return urlRound !== null && dataRound !== urlRound;
+}
+
+function hasAnyRacePayload(race: Record<string, unknown>): boolean {
+  return (
+    Boolean((race.Results as unknown[] | undefined)?.length) ||
+    Boolean((race.SprintResults as unknown[] | undefined)?.length) ||
+    Boolean((race.QualifyingResults as unknown[] | undefined)?.length) ||
+    Boolean((race.Laps as unknown[] | undefined)?.length)
+  );
+}
+
+function isRoundDataRaceEmpty(url: string, race: Record<string, unknown>): boolean {
+  if (parseRoundEndpoint(url) === 'qualifying') {
+    const qualiResults = race.QualifyingResults as Array<Record<string, unknown>> | undefined;
+    return !qualiResults?.length || !qualifyingRawResultsHaveTimes(qualiResults);
+  }
+  return !hasAnyRacePayload(race);
+}
+
+function extractQualifyingResults(data: unknown): Array<Record<string, unknown>> | undefined {
+  const mrData = (data as { MRData?: Record<string, unknown> })?.MRData;
+  const raceTable = mrData?.RaceTable as { Races?: Array<Record<string, unknown>> } | undefined;
+  const firstRace = raceTable?.Races?.[0];
+  return firstRace?.QualifyingResults as Array<Record<string, unknown>> | undefined;
+}
+
+function hasNonEmptyRaceEntry(url: string, mr: Record<string, unknown>): boolean {
+  const firstRace = (mr.RaceTable as { Races?: Array<Record<string, unknown>> } | undefined)?.Races?.[0];
+  return Boolean(firstRace && !isRoundDataRaceEmpty(url, firstRace));
+}
+
+function hasNonEmptyDrivers(mr: Record<string, unknown>): boolean {
+  const drivers = (mr.DriverTable as { Drivers?: unknown[] } | undefined)?.Drivers;
+  return Boolean(drivers?.length);
+}
+
+function isRoundDataResponseEmpty(url: string, mr: Record<string, unknown>, data: unknown): boolean {
+  if (hasNonEmptyRaceEntry(url, mr)) return false;
+  if (hasNonEmptyDrivers(mr)) return false;
+  if (hasStandingsLists(mr)) return isRoundStandingsIncomplete(url, data);
+  return true;
+}
+
+function hasRaces(mr: Record<string, unknown>): boolean {
+  const races = (mr.RaceTable as { Races?: unknown[] } | undefined)?.Races;
+  return Boolean(races?.length);
+}
+
+function hasStandingsLists(mr: Record<string, unknown>): boolean {
+  const lists = (mr.StandingsTable as { StandingsLists?: unknown[] } | undefined)?.StandingsLists;
+  return Boolean(lists?.length);
+}
+
 export function isResponseEmpty(url: string, data: unknown): boolean {
   const mr = (data as { MRData?: Record<string, unknown> })?.MRData;
   if (!mr) return true;
 
   const urlClass = classifyJolpicaUrl(url);
-  if (urlClass === 'schedule') {
-    const races = (mr.RaceTable as { Races?: unknown[] } | undefined)?.Races;
-    return !races || races.length === 0;
-  }
-  if (urlClass === 'seasonStandings') {
-    const lists = (mr.StandingsTable as { StandingsLists?: unknown[] } | undefined)?.StandingsLists;
-    return !lists || lists.length === 0;
-  }
-  if (urlClass === 'roundData') {
-    const races = (mr.RaceTable as { Races?: Array<Record<string, unknown>> } | undefined)?.Races;
-    if (!races || races.length === 0) {
-      // Round-specific standings endpoints use StandingsTable, not RaceTable.
-      const lists = (mr.StandingsTable as { StandingsLists?: unknown[] } | undefined)?.StandingsLists;
-      if (lists?.length) {
-        const endpoint = parseRoundEndpoint(url);
-        if (endpoint === 'driverStandings' || endpoint === 'constructorStandings') {
-          const urlRound = parseRoundFromJolpicaUrl(url);
-          const dataRound = getSeasonStandingsRound(data);
-          // Prior-round payloads under a later round URL are incomplete for our purposes.
-          if (urlRound !== null && dataRound !== urlRound) return true;
-          return false;
-        }
-      }
-      // Fall through to other table checks below when RaceTable is empty.
-    } else {
-      const race = races[0];
-
-      // Order-only qualifying payloads (positions without Q1/Q2/Q3) are incomplete — treat as empty
-      // so we do not permanently cache them or skip retries (Belgian GP 2026 round 10).
-      if (parseRoundEndpoint(url) === 'qualifying') {
-        const qualiResults = race.QualifyingResults as Array<Record<string, unknown>> | undefined;
-        if (!qualiResults?.length) return true;
-        return !qualifyingRawResultsHaveTimes(qualiResults);
-      }
-
-      if ((race.Results as unknown[] | undefined)?.length) return false;
-      if ((race.SprintResults as unknown[] | undefined)?.length) return false;
-      if ((race.QualifyingResults as unknown[] | undefined)?.length) return false;
-      if ((race.Laps as unknown[] | undefined)?.length) return false;
-    }
-    const drivers = (mr.DriverTable as { Drivers?: unknown[] } | undefined)?.Drivers;
-    if (drivers?.length) return false;
-    const lists = (mr.StandingsTable as { StandingsLists?: unknown[] } | undefined)?.StandingsLists;
-    if (lists?.length) {
-      const endpoint = parseRoundEndpoint(url);
-      if (endpoint === 'driverStandings' || endpoint === 'constructorStandings') {
-        const urlRound = parseRoundFromJolpicaUrl(url);
-        const dataRound = getSeasonStandingsRound(data);
-        if (urlRound !== null && dataRound !== urlRound) return true;
-      }
-      return false;
-    }
-    return true;
-  }
-
-  const lapsRaces = (mr.LapsTable as { Races?: Array<{ Laps?: unknown[] }> } | undefined)?.Races;
-  if (lapsRaces?.length && lapsRaces[0]?.Laps?.length) return false;
-
+  if (urlClass === 'schedule') return !hasRaces(mr);
+  if (urlClass === 'seasonStandings') return !hasStandingsLists(mr);
+  if (urlClass === 'roundData') return isRoundDataResponseEmpty(url, mr, data);
   return false;
+}
+
+function qualifyingEntryHasTime(entry: Record<string, unknown>): boolean {
+  return ['Q1', 'Q2', 'Q3'].some(key => {
+    const t = entry[key];
+    return typeof t === 'string' && t.trim() !== '' && t !== 'nan';
+  });
 }
 
 function qualifyingRawResultsHaveTimes(
   results: Array<Record<string, unknown>>
 ): boolean {
-  return results.some(q =>
-    ['Q1', 'Q2', 'Q3'].some(key => {
-      const t = q[key];
-      return typeof t === 'string' && t.trim() !== '' && t !== 'nan';
-    })
-  );
+  return results.some(qualifyingEntryHasTime);
 }
 
 /**
@@ -213,10 +223,9 @@ export function shouldRevalidateIncompleteQualifying(
 ): boolean {
   if (classifyJolpicaUrl(url) !== 'roundData') return false;
   if (parseRoundEndpoint(url) !== 'qualifying') return false;
-  const races = (data as { MRData?: { RaceTable?: { Races?: Array<Record<string, unknown>> } } })
-    ?.MRData?.RaceTable?.Races;
-  const qualiResults = races?.[0]?.QualifyingResults as Array<Record<string, unknown>> | undefined;
-  return !!qualiResults?.length && !qualifyingRawResultsHaveTimes(qualiResults);
+  const qualiResults = extractQualifyingResults(data);
+  if (!qualiResults?.length) return false;
+  return !qualifyingRawResultsHaveTimes(qualiResults);
 }
 
 export function parseYearFromJolpicaUrl(url: string): number | null {
@@ -239,22 +248,21 @@ type RoundEndpoint =
   | 'constructorStandings'
   | 'other';
 
+const VALID_ROUND_ENDPOINTS = new Set<RoundEndpoint>([
+  'results',
+  'sprint',
+  'qualifying',
+  'laps',
+  'drivers',
+  'driverStandings',
+  'constructorStandings',
+]);
+
 function parseRoundEndpoint(url: string): RoundEndpoint {
   const match = new URL(url).pathname.match(/\/\d{4}\/\d+\/([^/.]+)\.json/);
   if (!match) return 'other';
-  const endpoint = match[1];
-  if (
-    endpoint === 'results' ||
-    endpoint === 'sprint' ||
-    endpoint === 'qualifying' ||
-    endpoint === 'laps' ||
-    endpoint === 'drivers' ||
-    endpoint === 'driverStandings' ||
-    endpoint === 'constructorStandings'
-  ) {
-    return endpoint;
-  }
-  return 'other';
+  const endpoint = match[1] as RoundEndpoint;
+  return VALID_ROUND_ENDPOINTS.has(endpoint) ? endpoint : 'other';
 }
 
 function getRaceStartDate(race: CachedScheduleRace): string {
@@ -332,52 +340,51 @@ export function isRoundDataSessionComplete(
   return now >= sessionEnd;
 }
 
+function getSeasonStandingsTtl(data: unknown, latestConcluded: number): CacheTtl {
+  const standingsRound = getSeasonStandingsRound(data);
+  if (latestConcluded > 0 && standingsRound >= latestConcluded) {
+    return TTL_STANDINGS_FRESH;
+  }
+  // Behind the latest concluded race (or unknown progress): short TTL so we keep polling.
+  // Never permanently cache active-season standings — that froze Career Results templates.
+  return TTL_STANDINGS_STALE;
+}
+
+function getRoundDataTtl(
+  url: string,
+  round: number,
+  ctx: F1ApiContext | undefined,
+  now: Date
+): CacheTtl {
+  const latestConcluded = ctx?.latestConcludedRound ?? 0;
+  if (latestConcluded > 0 && round < latestConcluded) return undefined;
+  if (isRoundDataSessionComplete(url, round, ctx?.schedule, now)) return undefined;
+  return TTL_ROUND_DATA;
+}
+
+const URL_CLASS_TTL_RESOLVERS: Record<
+  JolpicaUrlClass,
+  (url: string, data: unknown, ctx: F1ApiContext | undefined, now: Date) => CacheTtl
+> = {
+  schedule: () => TTL_SCHEDULE_CURRENT,
+  seasonStandings: (_url, data, ctx) => getSeasonStandingsTtl(data, ctx?.latestConcludedRound ?? 0),
+  roundData: (url, _data, ctx, now) => {
+    const round = parseRoundFromJolpicaUrl(url);
+    return round === null ? TTL_DEFAULT : getRoundDataTtl(url, round, ctx, now);
+  },
+  other: () => TTL_DEFAULT,
+};
+
 export function getCacheTtl(
   url: string,
   data: unknown,
   ctx?: F1ApiContext,
   now = new Date()
 ): CacheTtl {
-  if (isResponseEmpty(url, data)) {
-    return TTL_DEFAULT;
-  }
-
+  if (isResponseEmpty(url, data)) return TTL_DEFAULT;
   const year = parseYearFromJolpicaUrl(url);
-  const round = parseRoundFromJolpicaUrl(url);
-  const currentYear = now.getUTCFullYear();
-  const latestConcluded = ctx?.latestConcludedRound ?? 0;
-
-  if (year !== null && year < currentYear) {
-    return undefined;
-  }
-
-  const urlClass = classifyJolpicaUrl(url);
-
-  if (urlClass === 'schedule') {
-    return TTL_SCHEDULE_CURRENT;
-  }
-
-  if (urlClass === 'seasonStandings') {
-    const standingsRound = getSeasonStandingsRound(data);
-    if (latestConcluded > 0 && standingsRound >= latestConcluded) {
-      return TTL_STANDINGS_FRESH;
-    }
-    // Behind the latest concluded race (or unknown progress): short TTL so we keep polling.
-    // Never permanently cache active-season standings — that froze Career Results templates.
-    return TTL_STANDINGS_STALE;
-  }
-
-  if (urlClass === 'roundData' && round !== null) {
-    if (latestConcluded > 0 && round < latestConcluded) {
-      return undefined;
-    }
-    if (isRoundDataSessionComplete(url, round, ctx?.schedule, now)) {
-      return undefined;
-    }
-    return TTL_ROUND_DATA;
-  }
-
-  return TTL_DEFAULT;
+  if (year !== null && year < now.getUTCFullYear()) return undefined;
+  return URL_CLASS_TTL_RESOLVERS[classifyJolpicaUrl(url)](url, data, ctx, now);
 }
 
 export function kvCacheKey(url: string): string {
@@ -480,40 +487,130 @@ export async function fetchJolpica(url: string, ctx?: F1ApiContext): Promise<Res
   }
 }
 
+async function handleRateLimitRetry(
+  url: string,
+  attempt: number,
+  ctx?: F1ApiContext
+): Promise<Error> {
+  const err = new Error('Jolpica API error: Too Many Requests');
+  if (attempt >= MAX_ATTEMPTS) return err;
+  const delay = ctx?.testBackoffMs ?? RATE_LIMIT_BACKOFF_MS;
+  console.warn(`Jolpica 429 on ${url}, backing off ${delay}ms before one retry...`);
+  await sleep(delay);
+  return err;
+}
+
+async function executeSingleJolpicaAttempt(
+  url: string,
+  attempt: number,
+  ctx: F1ApiContext | undefined,
+  fetchInit: RequestInit | undefined
+): Promise<Response | null> {
+  if (ctx) ctx.apiCallCount++;
+  const res = ctx ? await throttledFetch(url, ctx, fetchInit) : await fetch(url, fetchInit);
+  if (res.status === 429) {
+    const err = await handleRateLimitRetry(url, attempt, ctx);
+    if (attempt >= MAX_ATTEMPTS) throw err;
+    return null;
+  }
+  if (!res.ok) {
+    throw new Error(`Jolpica API error: ${res.statusText}`);
+  }
+  return res;
+}
+
 async function fetchJolpicaUncached(
   url: string,
   ctx?: F1ApiContext,
   init?: RequestInit
 ): Promise<Response> {
-  let lastError: Error | null = null;
   const fetchInit = buildFetchInit(ctx, init);
-
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    if (ctx) ctx.apiCallCount++;
-
-    const res = ctx
-      ? await throttledFetch(url, ctx, fetchInit)
-      : await fetch(url, fetchInit);
-
-    if (res.status === 429) {
-      lastError = new Error('Jolpica API error: Too Many Requests');
-      if (attempt < MAX_ATTEMPTS) {
-        const delay = ctx?.testBackoffMs ?? RATE_LIMIT_BACKOFF_MS;
-        console.warn(`Jolpica 429 on ${url}, backing off ${delay}ms before one retry...`);
-        await sleep(delay);
-        continue;
-      }
-      throw lastError;
-    }
-
-    if (!res.ok) {
-      throw new Error(`Jolpica API error: ${res.statusText}`);
-    }
-
-    return res;
+    const res = await executeSingleJolpicaAttempt(url, attempt, ctx, fetchInit);
+    if (res) return res;
   }
+  throw new Error('Jolpica API error: Too Many Requests');
+}
 
-  throw lastError ?? new Error('Jolpica API error: Too Many Requests');
+function getRevalidationReason(url: string, data: unknown, ctx: F1ApiContext): string | null {
+  if (shouldRevalidateSeasonStandings(url, data, ctx)) {
+    return `Revalidating stale season standings cache (round ${getSeasonStandingsRound(data)} < concluded ${ctx.latestConcludedRound}): ${url}`;
+  }
+  if (shouldRevalidateMismatchedRoundStandings(url, data)) {
+    return `Revalidating mismatched round standings cache (payload round ${getSeasonStandingsRound(data)} != url round ${parseRoundFromJolpicaUrl(url)}): ${url}`;
+  }
+  if (shouldRevalidateIncompleteQualifying(url, data)) {
+    return `Revalidating incomplete qualifying cache (driver order without session times): ${url}`;
+  }
+  return null;
+}
+
+async function readValidKvCache<T>(
+  url: string,
+  ctx: F1ApiContext | undefined,
+  parse: (data: unknown) => T
+): Promise<{ hit: true; value: T } | { hit: false }> {
+  if (!ctx?.kv) return { hit: false };
+  const raw = await ctx.kv.get(kvCacheKey(url));
+  if (!raw) return { hit: false };
+
+  const data = JSON.parse(raw);
+  const revalidationMsg = getRevalidationReason(url, data, ctx);
+  if (revalidationMsg) {
+    console.log(revalidationMsg);
+    return { hit: false };
+  }
+  const parsed = parse(data);
+  ctx.cache.set(url, parsed);
+  return { hit: true, value: parsed };
+}
+
+async function writeKvCacheIfNonEmpty(
+  url: string,
+  rawText: string,
+  data: unknown,
+  ctx: F1ApiContext
+): Promise<void> {
+  if (!ctx.kv || isResponseEmpty(url, data)) return;
+  const ttl = getCacheTtl(url, data, ctx);
+  if (ttl === undefined) {
+    await trackedKvPut(ctx.kv, kvCacheKey(url), rawText);
+  } else {
+    await trackedKvPut(ctx.kv, kvCacheKey(url), rawText, { expirationTtl: ttl });
+  }
+}
+
+function getInMemoryOrInFlight<T>(url: string, ctx?: F1ApiContext): { hit: boolean; value?: Promise<T> | T } {
+  if (!ctx) return { hit: false };
+  const cached = ctx.cache.get(url);
+  if (cached !== undefined && !(cached instanceof Response)) {
+    return { hit: true, value: cached as T };
+  }
+  const existing = ctx.inFlight.get(url);
+  if (existing) {
+    return { hit: true, value: existing as Promise<T> };
+  }
+  return { hit: false };
+}
+
+async function loadAndCacheJolpicaJson<T>(
+  url: string,
+  ctx: F1ApiContext | undefined,
+  parse: (data: unknown) => T
+): Promise<T> {
+  const kvResult = await readValidKvCache(url, ctx, parse);
+  if (kvResult.hit) return kvResult.value;
+
+  const res = await fetchJolpicaUncached(url, ctx);
+  const rawText = await res.text();
+  const data = JSON.parse(rawText);
+  const parsed = parse(data);
+
+  if (ctx) {
+    ctx.cache.set(url, parsed);
+    await writeKvCacheIfNonEmpty(url, rawText, data, ctx);
+  }
+  return parsed;
 }
 
 /** Run a cached JSON fetch; deduplicates concurrent requests for the same URL. */
@@ -522,82 +619,12 @@ export async function cachedJolpicaJson<T>(
   ctx: F1ApiContext | undefined,
   parse: (data: unknown) => T
 ): Promise<T> {
-  if (ctx) {
-    const cached = ctx.cache.get(url);
-    if (cached !== undefined && !(cached instanceof Response)) {
-      return cached as T;
-    }
+  const existing = getInMemoryOrInFlight<T>(url, ctx);
+  if (existing.hit) return existing.value as T;
 
-    const existing = ctx.inFlight.get(url);
-    if (existing) {
-      return existing as Promise<T>;
-    }
-  }
-
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
+  const promise = loadAndCacheJolpicaJson(url, ctx, parse).finally(() => {
+    ctx?.inFlight.delete(url);
   });
-
-  if (ctx) {
-    ctx.inFlight.set(url, promise);
-  }
-
-  (async () => {
-    try {
-      if (ctx?.kv) {
-        const raw = await ctx.kv.get(kvCacheKey(url));
-        if (raw) {
-          const data = JSON.parse(raw);
-          if (shouldRevalidateSeasonStandings(url, data, ctx)) {
-            console.log(
-              `Revalidating stale season standings cache (round ${getSeasonStandingsRound(data)} < concluded ${ctx.latestConcludedRound}): ${url}`
-            );
-            // Fall through to network fetch and overwrite the stale KV entry.
-          } else if (shouldRevalidateMismatchedRoundStandings(url, data)) {
-            console.log(
-              `Revalidating mismatched round standings cache (payload round ${getSeasonStandingsRound(data)} != url round ${parseRoundFromJolpicaUrl(url)}): ${url}`
-            );
-            // Fall through to network fetch and overwrite the stale KV entry.
-          } else if (shouldRevalidateIncompleteQualifying(url, data)) {
-            console.log(
-              `Revalidating incomplete qualifying cache (driver order without session times): ${url}`
-            );
-            // Fall through to network fetch and overwrite the incomplete KV entry.
-          } else {
-            const parsed = parse(data);
-            if (ctx) ctx.cache.set(url, parsed);
-            resolve(parsed);
-            return;
-          }
-        }
-      }
-
-      const res = await fetchJolpicaUncached(url, ctx);
-      const rawText = await res.text();
-      const data = JSON.parse(rawText);
-      const parsed = parse(data);
-
-      if (ctx) {
-        ctx.cache.set(url, parsed);
-        if (ctx.kv && !isResponseEmpty(url, data)) {
-          const ttl = getCacheTtl(url, data, ctx);
-          if (ttl === undefined) {
-            await trackedKvPut(ctx.kv, kvCacheKey(url), rawText);
-          } else {
-            await trackedKvPut(ctx.kv, kvCacheKey(url), rawText, { expirationTtl: ttl });
-          }
-        }
-      }
-      resolve(parsed);
-    } catch (e) {
-      reject(e);
-    } finally {
-      if (ctx) ctx.inFlight.delete(url);
-    }
-  })();
-
+  ctx?.inFlight.set(url, promise);
   return promise;
 }

@@ -31,14 +31,14 @@ const race = {
   },
 };
 
-const context = generatePromptContext(
+const context = generatePromptContext({
   race,
-  [],
-  {},
-  [],
-  [],
-  [],
-  {
+  drivers: [],
+  standings: {},
+  qualiResults: [],
+  sprintResults: [],
+  raceResults: [],
+  practiceResults: {
     fp1: {
       'Lando Norris': {
         position: '1',
@@ -48,22 +48,21 @@ const context = generatePromptContext(
         time: '1:23.456',
       },
     },
-  }
-);
+  },
+});
 
 assert(context.includes('### FP1 Results:'), 'Prompt context includes FP1 section');
 assert(context.includes('Lando Norris'), 'Prompt context includes driver from practice results');
 assert(context.includes('Austrian Grand Prix'), 'Prompt context includes race name');
 
-const sprintQualiContext = generatePromptContext(
+const sprintQualiContext = generatePromptContext({
   race,
-  [],
-  {},
-  [],
-  [],
-  [],
-  undefined,
-  [
+  drivers: [],
+  standings: {},
+  qualiResults: [],
+  sprintResults: [],
+  raceResults: [],
+  sprintQualiResults: [
     {
       number: '1',
       driver: { givenName: 'Max', familyName: 'Verstappen' },
@@ -72,8 +71,8 @@ const sprintQualiContext = generatePromptContext(
       Q2: '1:23.456',
       Q3: '1:22.789',
     },
-  ]
-);
+  ],
+});
 
 assert(sprintQualiContext.includes('### Sprint Qualifying Results:'), 'Prompt context includes Sprint Qualifying section');
 assert(sprintQualiContext.includes('Max Verstappen'), 'Prompt context includes sprint quali pole sitter');
