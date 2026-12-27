@@ -5,16 +5,10 @@
 
 const DEFAULT_MAX = 120;
 
+const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'bigint']);
+
 function toPlainString(value: unknown): string {
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean' ||
-    typeof value === 'bigint'
-  ) {
-    return String(value);
-  }
-  return '';
+  return PRIMITIVE_TYPES.has(typeof value) ? String(value) : '';
 }
 
 /** Remove HTML tags and wikitext-significant punctuation from plain fields. */

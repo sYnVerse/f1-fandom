@@ -32,6 +32,11 @@ const STANDINGS_URL = `${BASE}/2026/driverStandings.json?limit=1000`;
 let fetchCount = 0;
 let fetchTimestamps: number[] = [];
 let lastFetchInit: RequestInit | undefined;
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 const originalFetch = globalThis.fetch;
 
 function scheduleResponse2026() {
@@ -126,7 +131,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   fetchCount++;
   fetchTimestamps.push(Date.now());
   lastFetchInit = init;
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const url = requestUrl(input);
 
   if (url.includes('429-test')) {
     return new Response('throttled', { status: 429, headers: { 'Retry-After': '1' } });
@@ -558,7 +563,7 @@ async function testDriversFallbackUsesSeasonNotRoundWalk() {
   const prev = globalThis.fetch;
   const urls: string[] = [];
   globalThis.fetch = async (input: RequestInfo | URL) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = requestUrl(input);
     urls.push(url);
     if (url.includes('/2026/10/drivers.json')) {
       return new Response('throttled', { status: 429 });
@@ -619,7 +624,7 @@ async function testConstructorResolutionNeverFansOut() {
   const prev = globalThis.fetch;
   let constructorFanOut = 0;
   globalThis.fetch = async (input: RequestInfo | URL) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = requestUrl(input);
     if (url.includes('/constructors.json')) {
       constructorFanOut++;
     }
@@ -672,7 +677,7 @@ async function testFetchRoundDerivesDriversFromStandings() {
   const prev = globalThis.fetch;
   const urls: string[] = [];
   globalThis.fetch = async (input: RequestInfo | URL) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = requestUrl(input);
     urls.push(url);
     if (url.includes('/driverStandings.json')) {
       return new Response(
