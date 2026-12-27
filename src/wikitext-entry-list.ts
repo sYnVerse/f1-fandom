@@ -1,8 +1,4 @@
-import {
-  Driver,
-  PracticeSessionData,
-  stripTrailingDriverTla,
-} from './f1-api';
+import { Driver, PracticeSessionData, stripTrailingDriverTla } from './f1-api';
 import {
   buildDriverNameLookup,
   FiaDriverRow,
@@ -245,16 +241,16 @@ export function buildTestDriverNameKeys(testDrivers: TestDriverEntry[]): Set<str
 }
 
 export function isKnownTestDriver(driverName: string, testDriverKeys: Set<string>): boolean {
-  return driverNameKeys(driverName).some(key => testDriverKeys.has(key));
+  return driverNameKeys(driverName).some((key) => testDriverKeys.has(key));
 }
 
 export function lookupTestDriverEntry(
   driverName: string,
-  testDrivers: TestDriverEntry[] | null | undefined
+  testDrivers: TestDriverEntry[] | null | undefined,
 ): TestDriverEntry | undefined {
   if (!testDrivers?.length) return undefined;
   const keys = new Set(driverNameKeys(driverName));
-  return testDrivers.find(entry => driverNameKeys(entry.name).some(key => keys.has(key)));
+  return testDrivers.find((entry) => driverNameKeys(entry.name).some((key) => keys.has(key)));
 }
 
 interface LookupFp1Args {
@@ -265,7 +261,9 @@ interface LookupFp1Args {
 function lookupFp1PracticeData({ name, fp1 }: LookupFp1Args): PracticeSessionData | undefined {
   if (!fp1) return undefined;
   const keys = new Set(driverNameKeys(name));
-  return Object.values(fp1).find(data => driverNameKeys(data.driverName).some(key => keys.has(key)));
+  return Object.values(fp1).find((data) =>
+    driverNameKeys(data.driverName).some((key) => keys.has(key)),
+  );
 }
 
 interface PdfRowLookupArgs {
@@ -289,8 +287,8 @@ function sortByCarNumber<T extends { number: string }>(entries: T[]): T[] {
 /** Test drivers listed in Jolpica round entry but not in the season race roster. */
 export function detectTestDriversFromJolpica(drivers: Driver[]): TestDriverEntry[] {
   const entries = drivers
-    .filter(driver => !DRIVER_TO_CONSTRUCTOR_2026[driver.driverId])
-    .map(driver => {
+    .filter((driver) => !DRIVER_TO_CONSTRUCTOR_2026[driver.driverId])
+    .map((driver) => {
       const name = canonicalizeTestDriverWikiName(`${driver.givenName} ${driver.familyName}`);
       const nationality = driver.nationality || lookupTestDriverNationality(name);
       return {
@@ -316,7 +314,10 @@ function applyPdfEnrichment(entry: TestDriverEntry, pdfRow?: FiaDriverRow): Test
   };
 }
 
-function applyFp1Enrichment(entry: TestDriverEntry, fp1Data?: PracticeSessionData): TestDriverEntry {
+function applyFp1Enrichment(
+  entry: TestDriverEntry,
+  fp1Data?: PracticeSessionData,
+): TestDriverEntry {
   if (!fp1Data) return entry;
   return {
     ...entry,
@@ -328,7 +329,7 @@ function applyFp1Enrichment(entry: TestDriverEntry, fp1Data?: PracticeSessionDat
 function enrichTestDriverEntry(
   entry: TestDriverEntry,
   pdfLookup: Map<string, FiaDriverRow> | null,
-  fp1?: Record<string, PracticeSessionData> | null
+  fp1?: Record<string, PracticeSessionData> | null,
 ): TestDriverEntry {
   let enriched = applyPdfEnrichment(entry, findPdfRowForName({ name: entry.name, pdfLookup }));
   enriched = applyFp1Enrichment(enriched, lookupFp1PracticeData({ name: entry.name, fp1 }));
@@ -354,13 +355,13 @@ export function testDriverEntryCompleteness(td: TestDriverEntry): number {
 export function isWeakTestDriverList(testDrivers: TestDriverEntry[]): boolean {
   return (
     testDrivers.length > 0 &&
-    testDrivers.every(td => !String(td.number || '').trim() && !td.constructorId)
+    testDrivers.every((td) => !String(td.number || '').trim() && !td.constructorId)
   );
 }
 
 function selectBaseTestDrivers(
   drivers: Driver[],
-  options?: { pdfText?: string | null; fp1?: Record<string, PracticeSessionData> | null }
+  options?: { pdfText?: string | null; fp1?: Record<string, PracticeSessionData> | null },
 ): TestDriverEntry[] {
   const pdfText = options?.pdfText;
   if (pdfText) {
@@ -377,13 +378,15 @@ function selectBaseTestDrivers(
  */
 export function resolveTestDriversForRace(
   drivers: Driver[],
-  options?: { pdfText?: string | null; fp1?: Record<string, PracticeSessionData> | null }
+  options?: { pdfText?: string | null; fp1?: Record<string, PracticeSessionData> | null },
 ): TestDriverEntry[] {
   const pdfLookup = options?.pdfText
     ? buildDriverNameLookup(parseFiaEntryListPdf(options.pdfText, drivers).fp1TestDrivers)
     : null;
   const base = selectBaseTestDrivers(drivers, options);
-  return sortByCarNumber(base.map(entry => enrichTestDriverEntry(entry, pdfLookup, options?.fp1)));
+  return sortByCarNumber(
+    base.map((entry) => enrichTestDriverEntry(entry, pdfLookup, options?.fp1)),
+  );
 }
 
 interface PdfOrTeamConstructorArgs {
@@ -409,7 +412,7 @@ function pickFlagFromPdfOrName({ name, pdfRow }: PdfOrNameFlagArgs): string {
 
 function buildFp1TestDriverEntry(
   data: PracticeSessionData,
-  pdfLookup: Map<string, FiaDriverRow> | null
+  pdfLookup: Map<string, FiaDriverRow> | null,
 ): TestDriverEntry {
   const name = data.driverName;
   const cleanName = name.toLowerCase().replace(/[\s'-]/g, '');
@@ -425,7 +428,7 @@ function buildFp1TestDriverEntry(
 export function detectTestDriversFromFp1(
   mainDrivers: Driver[],
   fp1: Record<string, PracticeSessionData> | null,
-  pdfText?: string | null
+  pdfText?: string | null,
 ): TestDriverEntry[] {
   if (!fp1 || Object.keys(fp1).length === 0) return [];
   const pdfLookup = pdfText
@@ -444,15 +447,19 @@ export function detectTestDriversFromFp1(
   return sortByCarNumber(testDrivers);
 }
 
-export function detectTestDriversFromPdf(pdfText: string, mainDrivers: Driver[]): TestDriverEntry[] {
+export function detectTestDriversFromPdf(
+  pdfText: string,
+  mainDrivers: Driver[],
+): TestDriverEntry[] {
   const { fp1TestDrivers } = parseFiaEntryListPdf(pdfText, mainDrivers);
   return sortByCarNumber(
-    fp1TestDrivers.map(row => ({
+    fp1TestDrivers.map((row) => ({
       number: row.number,
       name: canonicalizeTestDriverWikiName(row.name),
       flag: getFlagFromNatCode(row.natCode),
-      constructorId: teamNameToConstructorId(row.team) || teamNameToConstructorId(row.constructor) || '',
-    }))
+      constructorId:
+        teamNameToConstructorId(row.team) || teamNameToConstructorId(row.constructor) || '',
+    })),
   );
 }
 
@@ -464,15 +471,22 @@ const ENTRY_LIST_HEADING_VARIANTS = [
 ];
 
 export function findEntryListHeadingIndex(wikitext: string): number {
-  const indices = ENTRY_LIST_HEADING_VARIANTS
-    .map(variant => wikitext.indexOf(variant))
-    .filter(idx => idx !== -1);
+  const indices = ENTRY_LIST_HEADING_VARIANTS.map((variant) => wikitext.indexOf(variant)).filter(
+    (idx) => idx !== -1,
+  );
   return indices.length > 0 ? Math.min(...indices) : -1;
 }
 
 export function formatEntryListRow({ number, flag, name, constructorId }: TestDriverEntry): string {
   const t = constructorId ? getTeamEntryDetails(constructorId) : null;
-  const cols = [t?.entrant ?? '', t?.constructor ?? '', t?.chassis ?? '', t?.engine ?? '', t?.model ?? '', t?.tyre ?? '{{Pirelli}}'];
+  const cols = [
+    t?.entrant ?? '',
+    t?.constructor ?? '',
+    t?.chassis ?? '',
+    t?.engine ?? '',
+    t?.model ?? '',
+    t?.tyre ?? '{{Pirelli}}',
+  ];
   return `\n|-\n!${number}\n|${flag} [[${name}]]\n|` + cols.join('\n|');
 }
 
@@ -505,21 +519,31 @@ function findEntryListInsertIndex({ wikitext, headingIndex }: EntryListInsertQue
   return closeIdx === -1 ? -1 : headingIndex + closeIdx;
 }
 
-export function addTestDriversToEntryList(wikitext: string, testDrivers: TestDriverEntry[]): string {
+export function addTestDriversToEntryList(
+  wikitext: string,
+  testDrivers: TestDriverEntry[],
+): string {
   if (testDrivers.length === 0) return wikitext;
   const headingIndex = findEntryListHeadingIndex(wikitext);
   if (headingIndex === -1) return wikitext;
 
   const afterLower = wikitext.slice(headingIndex).toLowerCase();
-  const newDrivers = testDrivers.filter(td => !afterLower.includes(td.name.toLowerCase()));
+  const newDrivers = testDrivers.filter((td) => !afterLower.includes(td.name.toLowerCase()));
   if (newDrivers.length === 0) return wikitext;
 
   const insertIndex = findEntryListInsertIndex({ wikitext, headingIndex });
   if (insertIndex === -1) return wikitext;
-  return wikitext.slice(0, insertIndex) + buildTestDriverSectionRows(newDrivers) + '\n' + wikitext.slice(insertIndex);
+  return (
+    wikitext.slice(0, insertIndex) +
+    buildTestDriverSectionRows(newDrivers) +
+    '\n' +
+    wikitext.slice(insertIndex)
+  );
 }
 
-export function extractEntryListTable(wikitext: string): { start: number; end: number; content: string } | null {
+export function extractEntryListTable(
+  wikitext: string,
+): { start: number; end: number; content: string } | null {
   const headingIndex = findEntryListHeadingIndex(wikitext);
   if (headingIndex === -1) return null;
   const afterHeading = wikitext.slice(headingIndex);
@@ -551,7 +575,11 @@ interface CanonicalRewriteArgs {
   padWidth: number;
 }
 
-function rewriteCareerResultsCanonicalNames({ lines, canonicalByKey, padWidth }: CanonicalRewriteArgs): boolean {
+function rewriteCareerResultsCanonicalNames({
+  lines,
+  canonicalByKey,
+  padWidth,
+}: CanonicalRewriteArgs): boolean {
   let changed = false;
   for (let i = 0; i < lines.length; i++) {
     const match = lines[i].match(/^\|([^=]+)=(.*)$/);
@@ -584,30 +612,36 @@ function collectExistingCareerKeys(lines: string[]): Set<string> {
  */
 export function addTestDriversToCareerResults(
   wikitext: string,
-  testDrivers: Array<TestDriverEntry | string>
+  testDrivers: Array<TestDriverEntry | string>,
 ): { updatedWikitext: string; changed: boolean } {
   if (!wikitext || testDrivers.length === 0) return { updatedWikitext: wikitext, changed: false };
 
   const namesToAdd = [
     ...new Set(
       testDrivers
-        .map(td => canonicalizeTestDriverWikiName(typeof td === 'string' ? td.trim() : td.name.trim()))
-        .filter(Boolean)
+        .map((td) =>
+          canonicalizeTestDriverWikiName(typeof td === 'string' ? td.trim() : td.name.trim()),
+        )
+        .filter(Boolean),
     ),
   ];
   if (namesToAdd.length === 0) return { updatedWikitext: wikitext, changed: false };
 
   const padWidth = 22;
   const lines = wikitext.split('\n');
-  const canonicalByKey = new Map(namesToAdd.map(name => [normalizeDriverNameKey(name), name]));
+  const canonicalByKey = new Map(namesToAdd.map((name) => [normalizeDriverNameKey(name), name]));
   let changed = rewriteCareerResultsCanonicalNames({ lines, canonicalByKey, padWidth });
 
   const existingKeys = collectExistingCareerKeys(lines);
-  const missing = namesToAdd.filter(name => !existingKeys.has(normalizeDriverNameKey(name)));
+  const missing = namesToAdd.filter((name) => !existingKeys.has(normalizeDriverNameKey(name)));
   if (missing.length > 0) {
-    const defaultIdx = lines.findIndex(line => /^\|\s*#default\s*=/.test(line));
+    const defaultIdx = lines.findIndex((line) => /^\|\s*#default\s*=/.test(line));
     if (defaultIdx !== -1) {
-      lines.splice(defaultIdx, 0, ...missing.map(name => `|${name.padEnd(padWidth, ' ')} = {{TD}}`));
+      lines.splice(
+        defaultIdx,
+        0,
+        ...missing.map((name) => `|${name.padEnd(padWidth, ' ')} = {{TD}}`),
+      );
       changed = true;
     }
   }
@@ -623,7 +657,12 @@ interface EntryRowLines {
 }
 
 function isSkippableEntryRow({ row }: EntryRowText): boolean {
-  return row.includes('colspan') || row.includes('Source') || row.includes('No.') || row.includes('Driver');
+  return (
+    row.includes('colspan') ||
+    row.includes('Source') ||
+    row.includes('No.') ||
+    row.includes('Driver')
+  );
 }
 
 function extractWikiLinkFromLine({ row }: EntryRowText): string {
@@ -632,8 +671,10 @@ function extractWikiLinkFromLine({ row }: EntryRowText): string {
 }
 
 function extractEntryRowDriver({ lines }: EntryRowLines): { number: string; name: string } {
-  const numberLine = lines.find(line => line.startsWith('!'));
-  const nameLine = lines.find(line => line.startsWith('|') && extractWikiLinkFromLine({ row: line }));
+  const numberLine = lines.find((line) => line.startsWith('!'));
+  const nameLine = lines.find(
+    (line) => line.startsWith('|') && extractWikiLinkFromLine({ row: line }),
+  );
   return {
     number: numberLine ? numberLine.slice(1).trim() : '',
     name: nameLine ? extractWikiLinkFromLine({ row: nameLine }) : '',
@@ -654,7 +695,11 @@ interface TestDriverRowValidationArgs {
   raceDriverKeys: Set<string>;
 }
 
-function isValidTestDriverRow({ number, name, raceDriverKeys }: TestDriverRowValidationArgs): boolean {
+function isValidTestDriverRow({
+  number,
+  name,
+  raceDriverKeys,
+}: TestDriverRowValidationArgs): boolean {
   if (!number || !name) return false;
   return !isRaceDriver(name, raceDriverKeys);
 }
@@ -664,7 +709,10 @@ interface ParseExistingRowsArgs {
   raceDriverKeys: Set<string>;
 }
 
-function parseExistingTestDriversFromRows({ rows, raceDriverKeys }: ParseExistingRowsArgs): TestDriverEntry[] {
+function parseExistingTestDriversFromRows({
+  rows,
+  raceDriverKeys,
+}: ParseExistingRowsArgs): TestDriverEntry[] {
   const parsed: TestDriverEntry[] = [];
   for (let i = 1; i < rows.length; i++) {
     if (isSkippableEntryRow({ row: rows[i] })) continue;
@@ -686,16 +734,16 @@ function parseExistingTestDriversFromRows({ rows, raceDriverKeys }: ParseExistin
 
 function shouldKeepExistingParsedTestDrivers(
   parsed: TestDriverEntry[],
-  incoming: TestDriverEntry[]
+  incoming: TestDriverEntry[],
 ): boolean {
   if (incoming.length === 0) return true;
-  const wikiHasComplete = parsed.some(td => testDriverEntryCompleteness(td) >= 4);
+  const wikiHasComplete = parsed.some((td) => testDriverEntryCompleteness(td) >= 4);
   return isWeakTestDriverList(incoming) && wikiHasComplete;
 }
 
 function combineEntryListTestDrivers(
   parsedTestDrivers: TestDriverEntry[],
-  incomingTestDrivers: TestDriverEntry[]
+  incomingTestDrivers: TestDriverEntry[],
 ): TestDriverEntry[] {
   const chosen = shouldKeepExistingParsedTestDrivers(parsedTestDrivers, incomingTestDrivers)
     ? parsedTestDrivers
@@ -711,10 +759,10 @@ function combineEntryListTestDrivers(
 
 export function buildRaceDriverEntryRows(drivers: Driver[]): string {
   const sorted = [...drivers].sort(
-    (a, b) => parseInt(a.permanentNumber || '0', 10) - parseInt(b.permanentNumber || '0', 10)
+    (a, b) => parseInt(a.permanentNumber || '0', 10) - parseInt(b.permanentNumber || '0', 10),
   );
   return sorted
-    .map(driver => {
+    .map((driver) => {
       const name = `${driver.givenName} ${driver.familyName}`;
       return formatEntryListRow({
         number: driver.permanentNumber || '',
@@ -727,7 +775,7 @@ export function buildRaceDriverEntryRows(drivers: Driver[]): string {
 }
 
 function findEntryListSourceRow(rows: string[]): string {
-  const existing = rows.find(segment => segment.includes('Source'));
+  const existing = rows.find((segment) => segment.includes('Source'));
   if (existing) return '\n|-\n' + existing.trim();
   return `\n|-\n! colspan="8" align="center" |'''Source''': <ref name="EL">[https://www.fia.com/system/files/decision-document/{{lc:{{PAGENAMEE}}}}_-_entry_list.pdf {{PAGENAME}} - Entry List] (PDF). Fédération Internationale de l'Automobile.</ref>`;
 }
@@ -735,17 +783,24 @@ function findEntryListSourceRow(rows: string[]): string {
 export function updateEntryListTableIfNeeded(
   currentWikitext: string,
   expectedDrivers: Driver[],
-  testDrivers: TestDriverEntry[] = []
+  testDrivers: TestDriverEntry[] = [],
 ): { updatedWikitext: string; changed: boolean } {
   const tableInfo = extractEntryListTable(currentWikitext);
   if (!tableInfo) return { updatedWikitext: currentWikitext, changed: false };
 
-  const rows = tableInfo.content.replace(/\|\}/g, '').trim().split(/\r?\n\|-\r?\n/);
-  const raceDrivers = expectedDrivers.filter(d => DRIVER_TO_CONSTRUCTOR_2026[d.driverId]);
-  const parsedTestDrivers = parseExistingTestDriversFromRows({ rows, raceDriverKeys: buildRaceDriverKeys(raceDrivers) });
+  const rows = tableInfo.content
+    .replace(/\|\}/g, '')
+    .trim()
+    .split(/\r?\n\|-\r?\n/);
+  const raceDrivers = expectedDrivers.filter((d) => DRIVER_TO_CONSTRUCTOR_2026[d.driverId]);
+  const parsedTestDrivers = parseExistingTestDriversFromRows({
+    rows,
+    raceDriverKeys: buildRaceDriverKeys(raceDrivers),
+  });
   const combinedTestDrivers = combineEntryListTestDrivers(parsedTestDrivers, testDrivers);
 
-  const entryListRows = buildRaceDriverEntryRows(raceDrivers) + buildTestDriverSectionRows(combinedTestDrivers);
+  const entryListRows =
+    buildRaceDriverEntryRows(raceDrivers) + buildTestDriverSectionRows(combinedTestDrivers);
   const newTable = `{| class="wikitable"
 !<span title="Car number">No.</span>
 !Driver
@@ -760,6 +815,7 @@ export function updateEntryListTableIfNeeded(
   if (tableInfo.content.trim() === newTable.trim()) {
     return { updatedWikitext: currentWikitext, changed: false };
   }
-  const updatedWikitext = currentWikitext.slice(0, tableInfo.start) + newTable + currentWikitext.slice(tableInfo.end);
+  const updatedWikitext =
+    currentWikitext.slice(0, tableInfo.start) + newTable + currentWikitext.slice(tableInfo.end);
   return { updatedWikitext, changed: true };
 }

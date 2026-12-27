@@ -38,8 +38,12 @@ const mockLatestData = vi.hoisted(() => ({
   syncLatestNewsEvents: vi.fn<(...args: any[]) => any>(),
   getRaceStartDate: vi.fn<(race: any) => any>((race: any) => race.FirstPractice?.date ?? race.date),
   getRaceTimes: vi.fn<(race: any) => { startTime: Date; endTime: Date }>((race: any) => {
-    const start = new Date(`${race.FirstPractice?.date ?? race.date}T${race.FirstPractice?.time ?? '00:00:00Z'}`);
-    const end = new Date(new Date(`${race.date}T${race.time ?? '12:00:00Z'}`).getTime() + 6 * 60 * 60 * 1000);
+    const start = new Date(
+      `${race.FirstPractice?.date ?? race.date}T${race.FirstPractice?.time ?? '00:00:00Z'}`,
+    );
+    const end = new Date(
+      new Date(`${race.date}T${race.time ?? '12:00:00Z'}`).getTime() + 6 * 60 * 60 * 1000,
+    );
     return { startTime: start, endTime: end };
   }),
 }));
@@ -69,10 +73,14 @@ function createMockKv(initial: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(initial));
   return {
     store,
-    get: vi.fn<(key: string) => Promise<string | null>>(async (key: string) => store.get(key) ?? null),
-    put: vi.fn<(key: string, value: string) => Promise<void>>(async (key: string, value: string) => {
-      store.set(key, value);
-    }),
+    get: vi.fn<(key: string) => Promise<string | null>>(
+      async (key: string) => store.get(key) ?? null,
+    ),
+    put: vi.fn<(key: string, value: string) => Promise<void>>(
+      async (key: string, value: string) => {
+        store.set(key, value);
+      },
+    ),
     delete: vi.fn<(key: string) => Promise<void>>(async (key: string) => {
       store.delete(key);
     }),
@@ -125,7 +133,7 @@ function markRoundFullySynced(
   kv: ReturnType<typeof createMockKv>,
   round: number,
   hasSprint = false,
-  isStandingsOwner = false
+  isStandingsOwner = false,
 ) {
   kv.store.set(careerStintReprocessKey(), 'done');
   kv.store.set(sprintCareerFormatReprocessKey(), 'done');
@@ -224,11 +232,25 @@ describe('cron-round-sync', () => {
             laps: '58',
             grid: '1',
             status: 'Finished',
-            driver: { driverId: 'max_verstappen', code: 'VER', givenName: 'Max', familyName: 'Verstappen', nationality: 'Dutch', permanentNumber: '1', url: '', dateOfBirth: '' },
-            constructor: { constructorId: 'red_bull', name: 'Red Bull', nationality: 'Austrian', url: '' },
+            driver: {
+              driverId: 'max_verstappen',
+              code: 'VER',
+              givenName: 'Max',
+              familyName: 'Verstappen',
+              nationality: 'Dutch',
+              permanentNumber: '1',
+              url: '',
+              dateOfBirth: '',
+            },
+            constructor: {
+              constructorId: 'red_bull',
+              name: 'Red Bull',
+              nationality: 'Austrian',
+              url: '',
+            },
           },
         ],
-      })
+      }),
     );
     mockDailySummary.checkAndSendDailySummary.mockRejectedValue(new Error('Resend 503'));
     mockCronGpPage.syncGpPageForRound.mockRejectedValue(new Error('Wiki timeout'));
@@ -237,7 +259,7 @@ describe('cron-round-sync', () => {
     await executeScheduledSync(
       makeEnv(kv, { RESEND_API_KEY: 're_test_key' }),
       createApiCtx(1),
-      '0 * * * *'
+      '0 * * * *',
     );
 
     // Career template KV marker was still written despite daily summary, news, and GP page failures
@@ -281,7 +303,7 @@ describe('cron-round-sync', () => {
     await executeScheduledSync(
       makeEnv(kv, { RESEND_API_KEY: 're_test_key' }),
       createApiCtx(0),
-      '*/21 * * * *'
+      '*/21 * * * *',
     );
 
     expect(mockDailySummary.checkAndSendDailySummary).not.toHaveBeenCalled();
@@ -308,11 +330,25 @@ describe('cron-round-sync', () => {
             laps: '58',
             grid: '1',
             status: 'Finished',
-            driver: { driverId: 'max_verstappen', code: 'VER', givenName: 'Max', familyName: 'Verstappen', nationality: 'Dutch', permanentNumber: '1', url: '', dateOfBirth: '' },
-            constructor: { constructorId: 'red_bull', name: 'Red Bull', nationality: 'Austrian', url: '' },
+            driver: {
+              driverId: 'max_verstappen',
+              code: 'VER',
+              givenName: 'Max',
+              familyName: 'Verstappen',
+              nationality: 'Dutch',
+              permanentNumber: '1',
+              url: '',
+              dateOfBirth: '',
+            },
+            constructor: {
+              constructorId: 'red_bull',
+              name: 'Red Bull',
+              nationality: 'Austrian',
+              url: '',
+            },
           },
         ],
-      })
+      }),
     );
 
     // 1h59m after race start -> NOT concluded yet
@@ -364,12 +400,9 @@ describe('cron-round-sync', () => {
         .mockRejectedValueOnce(new Error('503 Service Unavailable'))
         .mockResolvedValueOnce('published');
 
-      await flushPendingWikiEdits(
-        { F1_WIKI_STATE: kv },
-        'f1.fandom.com',
-        undefined,
-        async () => ({ cookies: 'session=ok' })
-      );
+      await flushPendingWikiEdits({ F1_WIKI_STATE: kv }, 'f1.fandom.com', undefined, async () => ({
+        cookies: 'session=ok',
+      }));
 
       // Failed edit did NOT write any sync flags and remained queued
       expect(kv.store.get(gpPageSectionKey(1, 'race_results'))).toBeUndefined();

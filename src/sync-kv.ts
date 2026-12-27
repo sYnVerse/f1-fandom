@@ -123,19 +123,33 @@ export async function clearKvSynced(kv: any, key: string): Promise<void> {
 export async function clearCareerStandingsSynced(kv: any): Promise<void> {
   if (!kv) return;
   await Promise.all(
-    (['points', 'position', 'team_position'] as CareerStandingsPage[]).map(page =>
-      clearKvSynced(kv, careerStandingsKey(page))
-    )
+    (['points', 'position', 'team_position'] as CareerStandingsPage[]).map((page) =>
+      clearKvSynced(kv, careerStandingsKey(page)),
+    ),
   );
 }
 
 export const BASE_STATS_TEMPLATES = [
-  'Distance', 'DistanceLed', 'Entries', 'FastestLaps', 'FrontRows',
-  'Laps', 'LapsLed', 'Podiums', 'Points', 'Poles', 'RacesLed', 'Starts', 'Wins',
+  'Distance',
+  'DistanceLed',
+  'Entries',
+  'FastestLaps',
+  'FrontRows',
+  'Laps',
+  'LapsLed',
+  'Podiums',
+  'Points',
+  'Poles',
+  'RacesLed',
+  'Starts',
+  'Wins',
 ] as const;
 
 export const SPRINT_STATS_TEMPLATES = [
-  'SprintFastestLaps', 'SprintPodiums', 'SprintPoles', 'SprintWins',
+  'SprintFastestLaps',
+  'SprintPodiums',
+  'SprintPoles',
+  'SprintWins',
 ] as const;
 
 export const GP_PAGE_SECTIONS: GpPageSection[] = [
@@ -162,7 +176,11 @@ export const GP_PAGE_SECTIONS: GpPageSection[] = [
   'entry_list',
 ];
 
-export async function isKvSynced(kv: any, key: string, legacyKeys: string[] = []): Promise<boolean> {
+export async function isKvSynced(
+  kv: any,
+  key: string,
+  legacyKeys: string[] = [],
+): Promise<boolean> {
   if (!kv) return false;
   if ((await kv.get(key)) === 'true') return true;
   for (const legacyKey of legacyKeys) {
@@ -179,13 +197,12 @@ export async function markKvSynced(kv: any, key: string): Promise<void> {
 
 export async function getGpPageSectionSyncState(
   kv: any,
-  round: number
+  round: number,
 ): Promise<Record<GpPageSection, boolean>> {
   const entries = await Promise.all(
-    GP_PAGE_SECTIONS.map(async (section) => [
-      section,
-      await isKvSynced(kv, gpPageSectionKey(round, section)),
-    ] as const)
+    GP_PAGE_SECTIONS.map(
+      async (section) => [section, await isKvSynced(kv, gpPageSectionKey(round, section))] as const,
+    ),
   );
   return Object.fromEntries(entries) as Record<GpPageSection, boolean>;
 }
@@ -202,7 +219,7 @@ export function gpPageSectionRequired(
     isFp2Concluded: boolean;
     isFp3Concluded: boolean;
     isBackgroundTime?: boolean;
-  }
+  },
 ): boolean {
   const {
     hasSprint,
@@ -263,18 +280,19 @@ export function allRequiredGpPageSectionsSynced(
     isFp2Concluded: boolean;
     isFp3Concluded: boolean;
     isBackgroundTime?: boolean;
-  }
+  },
 ): boolean {
   return GP_PAGE_SECTIONS.every(
-    (section) => !gpPageSectionRequired(section, options) || sectionState[section]
+    (section) => !gpPageSectionRequired(section, options) || sectionState[section],
   );
 }
 
 export const CONDITIONAL_STATS_TEMPLATES = ['Doubles', 'HatTricks', 'Grand Chelems'] as const;
 
-export function requiredStatsTemplateNames(
-  options: { isSprintWeekend: boolean; isFinalRound: boolean }
-): string[] {
+export function requiredStatsTemplateNames(options: {
+  isSprintWeekend: boolean;
+  isFinalRound: boolean;
+}): string[] {
   const names: string[] = [...BASE_STATS_TEMPLATES];
   if (options.isSprintWeekend) {
     names.push(...SPRINT_STATS_TEMPLATES);
@@ -288,12 +306,12 @@ export function requiredStatsTemplateNames(
 export async function allRequiredStatsTemplatesSynced(
   kv: any,
   round: number,
-  options: { isSprintWeekend: boolean; isFinalRound: boolean }
+  options: { isSprintWeekend: boolean; isFinalRound: boolean },
 ): Promise<boolean> {
   if (!kv) return false;
   const names = requiredStatsTemplateNames(options);
   const results = await Promise.all(
-    names.map((name) => isKvSynced(kv, statsTemplateKey(round, name)))
+    names.map((name) => isKvSynced(kv, statsTemplateKey(round, name))),
   );
   return results.every(Boolean);
 }
@@ -301,7 +319,7 @@ export async function allRequiredStatsTemplatesSynced(
 export async function allConditionalStatsTemplatesSynced(kv: any, round: number): Promise<boolean> {
   if (!kv) return false;
   const results = await Promise.all(
-    CONDITIONAL_STATS_TEMPLATES.map((name) => isKvSynced(kv, statsTemplateKey(round, name)))
+    CONDITIONAL_STATS_TEMPLATES.map((name) => isKvSynced(kv, statsTemplateKey(round, name))),
   );
   return results.every(Boolean);
 }
@@ -309,7 +327,7 @@ export async function allConditionalStatsTemplatesSynced(kv: any, round: number)
 export async function allStatsTemplatesSynced(
   kv: any,
   round: number,
-  options: { isSprintWeekend: boolean; isFinalRound: boolean }
+  options: { isSprintWeekend: boolean; isFinalRound: boolean },
 ): Promise<boolean> {
   return (
     (await allRequiredStatsTemplatesSynced(kv, round, options)) &&

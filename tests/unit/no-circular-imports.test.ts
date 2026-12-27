@@ -194,7 +194,10 @@ function stripCommentsAndBodies(source: SourceText): SourceText {
 }
 
 function areAllNamedSpecifiersTypeOnly(namedBlock: NamedBlock): boolean {
-  const parts = namedBlock.split(',').map((p) => p.trim()).filter(Boolean);
+  const parts = namedBlock
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
   return parts.every((part) => /^type\s+/.test(part));
 }
 
@@ -232,7 +235,10 @@ interface StatementCursor {
   startIndex: number;
 }
 
-function collectStatementLines({ lines, startIndex }: StatementCursor): { stmt: StatementText; endIndex: number } {
+function collectStatementLines({ lines, startIndex }: StatementCursor): {
+  stmt: StatementText;
+  endIndex: number;
+} {
   let stmt = lines[startIndex];
   let idx = startIndex;
   while (idx + 1 < lines.length && !isStatementComplete(stmt)) {
@@ -287,7 +293,11 @@ interface ResolveRequest {
   knownFiles: Set<FilePath>;
 }
 
-function resolveRelativeTsFile({ fromFile, specifier, knownFiles }: ResolveRequest): FilePath | null {
+function resolveRelativeTsFile({
+  fromFile,
+  specifier,
+  knownFiles,
+}: ResolveRequest): FilePath | null {
   const base = path.resolve(path.dirname(fromFile), specifier);
   const candidates = [base, `${base}.ts`, path.join(base, 'index.ts')];
   if (base.endsWith('.js')) {

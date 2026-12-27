@@ -83,9 +83,7 @@ export function assertAllowedPublishTitle(title: unknown): string {
   }
   const t = title.trim();
   if (!isAllowedPublishTitle(t)) {
-    throw new PublishGuardError(
-      'Page title is not in the allowlist of pages this bot may edit'
-    );
+    throw new PublishGuardError('Page title is not in the allowlist of pages this bot may edit');
   }
   return t;
 }
@@ -99,7 +97,7 @@ export function assertPublishTextSize(text: unknown): string {
   }
   if (text.length > MAX_PUBLISH_WIKITEXT_CHARS) {
     throw new PublishGuardError(
-      `Page text exceeds maximum length of ${MAX_PUBLISH_WIKITEXT_CHARS} characters`
+      `Page text exceeds maximum length of ${MAX_PUBLISH_WIKITEXT_CHARS} characters`,
     );
   }
   return text;
@@ -161,7 +159,10 @@ function resolveAllowedDomain(env: PublishGuardEnv, rawDomain: unknown): string 
   }
 }
 
-function extractRequiredClientCreds(input: PublishCredentialInput): { username: string; password: string } {
+function extractRequiredClientCreds(input: PublishCredentialInput): {
+  username: string;
+  password: string;
+} {
   const username = typeof input.username === 'string' ? input.username.trim() : '';
   const password = typeof input.password === 'string' ? input.password : '';
   if (!username || !password) {
@@ -172,7 +173,7 @@ function extractRequiredClientCreds(input: PublishCredentialInput): { username: 
 
 function matchConfiguredBot(
   env: PublishGuardEnv,
-  clientCreds: { username: string; password: string }
+  clientCreds: { username: string; password: string },
 ): { username: string; password: string } {
   if (!env.WIKI_BOT_USERNAME || !env.WIKI_BOT_PASSWORD) {
     return clientCreds;
@@ -181,10 +182,7 @@ function matchConfiguredBot(
     clientCreds.username === env.WIKI_BOT_USERNAME &&
     clientCreds.password === env.WIKI_BOT_PASSWORD;
   if (!matches) {
-    throw new PublishGuardError(
-      'Credentials must match the configured wiki bot account',
-      401
-    );
+    throw new PublishGuardError('Credentials must match the configured wiki bot account', 401);
   }
   return {
     username: env.WIKI_BOT_USERNAME,
@@ -203,7 +201,7 @@ function matchConfiguredBot(
  */
 export function resolvePublishCredentials(
   env: PublishGuardEnv,
-  input: PublishCredentialInput
+  input: PublishCredentialInput,
 ): ResolvedPublishCredentials {
   assertOwnerToken(env, input.ownerToken);
   const domain = resolveAllowedDomain(env, input.domain);
@@ -224,7 +222,7 @@ function clientIp(request: Request): string {
 export async function enforcePublishRateLimit(
   kv: any,
   request: Request,
-  limit = PUBLISH_RATE_LIMIT_PER_HOUR
+  limit = PUBLISH_RATE_LIMIT_PER_HOUR,
 ): Promise<void> {
   if (!kv) return;
 
@@ -251,9 +249,7 @@ export async function enforcePublishRateLimit(
   }
 }
 
-export function guardErrorResponse(
-  e: any
-): { error: string; status: number } | null {
+export function guardErrorResponse(e: any): { error: string; status: number } | null {
   if (e instanceof PublishGuardError || e?.name === 'PublishGuardError') {
     return { error: e.message, status: e.status || 400 };
   }

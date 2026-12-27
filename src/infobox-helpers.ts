@@ -83,7 +83,9 @@ interface ParsedInfoboxLine {
   line: string;
 }
 
-function parseInfoboxParamLine({ line }: ParsedInfoboxLine): { name: string; eqIndex: number } | null {
+function parseInfoboxParamLine({
+  line,
+}: ParsedInfoboxLine): { name: string; eqIndex: number } | null {
   const pipeIndex = line.indexOf('|');
   if (pipeIndex === -1) return null;
   const eqIndex = line.indexOf('=', pipeIndex);
@@ -92,7 +94,7 @@ function parseInfoboxParamLine({ line }: ParsedInfoboxLine): { name: string; eqI
 }
 
 function findInfoboxParamLineIndex({ lines, key }: InfoboxParamLineMatch): number {
-  return lines.findIndex(line => parseInfoboxParamLine({ line })?.name === key);
+  return lines.findIndex((line) => parseInfoboxParamLine({ line })?.name === key);
 }
 
 export function getInfoboxParameterValue({ infobox, key }: InfoboxParamQuery): string | null {
@@ -121,7 +123,10 @@ export function isInfoboxSyncComplete({ wikitext, options }: InfoboxSyncCheckInp
     requiredKeys.push('sprintwinner', 'sprintsecond', 'sprintthird', 'sprintpole');
   }
   return requiredKeys.every(
-    key => !isInfoboxParameterEmpty({ value: getInfoboxParameterValue({ infobox: range.content, key }) })
+    (key) =>
+      !isInfoboxParameterEmpty({
+        value: getInfoboxParameterValue({ infobox: range.content, key }),
+      }),
   );
 }
 
@@ -151,7 +156,7 @@ export function updateParameterInInfobox({ infobox, key, value }: InfoboxParamUp
 }
 
 export function findBestHeader({ fullText, options, defaultHeader }: BestHeaderQuery): string {
-  return options.find(opt => pageContainsHeader(fullText, opt.trim())) ?? defaultHeader;
+  return options.find((opt) => pageContainsHeader(fullText, opt.trim())) ?? defaultHeader;
 }
 
 function isPlaceholderResultValue({ value }: { value: string }): boolean {

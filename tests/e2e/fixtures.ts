@@ -91,10 +91,10 @@ export interface MockApiOptions {
 
 export async function mockExternalResources(page: Page): Promise<void> {
   await page.route('https://fonts.googleapis.com/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'text/css', body: '' })
+    route.fulfill({ status: 200, contentType: 'text/css', body: '' }),
   );
   await page.route('https://fonts.gstatic.com/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'font/woff2', body: '' })
+    route.fulfill({ status: 200, contentType: 'font/woff2', body: '' }),
   );
   await page.route('https://challenges.cloudflare.com/turnstile/**', (route) =>
     route.fulfill({
@@ -106,14 +106,11 @@ export async function mockExternalResources(page: Page): Promise<void> {
           reset: function() {}
         };
       `,
-    })
+    }),
   );
 }
 
-export async function mockDashboardApis(
-  page: Page,
-  options: MockApiOptions = {}
-): Promise<void> {
+export async function mockDashboardApis(page: Page, options: MockApiOptions = {}): Promise<void> {
   await mockExternalResources(page);
 
   await page.route('**/api/schedule**', async (route: Route) => {
@@ -140,7 +137,11 @@ export async function mockDashboardApis(
 
   await page.route('**/api/wiki-status', async (route: Route) => {
     if (options.wikiStatus === 'error') {
-      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'fail' }) });
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'fail' }),
+      });
       return;
     }
     await route.fulfill({
@@ -213,7 +214,11 @@ export async function mockDashboardApis(
       });
       return;
     }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(blank) });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(blank),
+    });
   });
 
   await page.route('**/api/publish', async (route: Route) => {
@@ -227,7 +232,11 @@ export async function mockDashboardApis(
       });
       return;
     }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true }),
+    });
   });
 
   await page.route('**/api/stats-preview**', async (route: Route) => {
@@ -315,7 +324,13 @@ export async function expectConsoleLog(page: Page, substring: string): Promise<v
 
 export async function fillBotCredentials(
   page: Page,
-  creds: { domain?: string; username?: string; password?: string; sandbox?: string; ownerToken?: string } = {}
+  creds: {
+    domain?: string;
+    username?: string;
+    password?: string;
+    sandbox?: string;
+    ownerToken?: string;
+  } = {},
 ): Promise<void> {
   if (creds.domain !== undefined) await page.locator('#wiki-domain').fill(creds.domain);
   await page.locator('#bot-username').fill(creds.username ?? 'TestBot@Automator');

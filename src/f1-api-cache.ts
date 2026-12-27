@@ -55,7 +55,11 @@ export interface F1ApiContext {
   testBackoffMs?: number;
 }
 
-export function createF1ApiContext(kv?: any, apiKey?: string, activeSeasonYear = ACTIVE_F1_SEASON): F1ApiContext {
+export function createF1ApiContext(
+  kv?: any,
+  apiKey?: string,
+  activeSeasonYear = ACTIVE_F1_SEASON,
+): F1ApiContext {
   return {
     cache: new Map(),
     inFlight: new Map(),
@@ -85,8 +89,9 @@ export function classifyJolpicaUrl(url: string): JolpicaUrlClass {
 
 /** Round reported in a season standings payload, or 0 when missing. */
 export function getSeasonStandingsRound(data: unknown): number {
-  const lists = (data as { MRData?: { StandingsTable?: { StandingsLists?: Array<{ round?: string }> } } })
-    ?.MRData?.StandingsTable?.StandingsLists;
+  const lists = (
+    data as { MRData?: { StandingsTable?: { StandingsLists?: Array<{ round?: string }> } } }
+  )?.MRData?.StandingsTable?.StandingsLists;
   return lists?.[0]?.round ? parseInt(lists[0].round, 10) : 0;
 }
 
@@ -97,7 +102,7 @@ export function getSeasonStandingsRound(data: unknown): number {
 export function shouldRevalidateSeasonStandings(
   url: string,
   data: unknown,
-  ctx?: F1ApiContext
+  ctx?: F1ApiContext,
 ): boolean {
   if (classifyJolpicaUrl(url) !== 'seasonStandings') return false;
   const year = parseYearFromJolpicaUrl(url);
@@ -113,10 +118,7 @@ export function shouldRevalidateSeasonStandings(
  * True when a round-specific standings payload reports a different round than the URL.
  * Busts permanent KV entries that froze prior-round points onto a later GP page.
  */
-export function shouldRevalidateMismatchedRoundStandings(
-  url: string,
-  data: unknown
-): boolean {
+export function shouldRevalidateMismatchedRoundStandings(url: string, data: unknown): boolean {
   if (classifyJolpicaUrl(url) !== 'roundData') return false;
   const endpoint = parseRoundEndpoint(url);
   if (endpoint !== 'driverStandings' && endpoint !== 'constructorStandings') return false;
@@ -163,7 +165,8 @@ function extractQualifyingResults(data: unknown): Array<Record<string, unknown>>
 }
 
 function hasNonEmptyRaceEntry(url: string, mr: Record<string, unknown>): boolean {
-  const firstRace = (mr.RaceTable as { Races?: Array<Record<string, unknown>> } | undefined)?.Races?.[0];
+  const firstRace = (mr.RaceTable as { Races?: Array<Record<string, unknown>> } | undefined)
+    ?.Races?.[0];
   return Boolean(firstRace && !isRoundDataRaceEmpty(url, firstRace));
 }
 
@@ -172,7 +175,11 @@ function hasNonEmptyDrivers(mr: Record<string, unknown>): boolean {
   return Boolean(drivers?.length);
 }
 
-function isRoundDataResponseEmpty(url: string, mr: Record<string, unknown>, data: unknown): boolean {
+function isRoundDataResponseEmpty(
+  url: string,
+  mr: Record<string, unknown>,
+  data: unknown,
+): boolean {
   if (hasNonEmptyRaceEntry(url, mr)) return false;
   if (hasNonEmptyDrivers(mr)) return false;
   if (hasStandingsLists(mr)) return isRoundStandingsIncomplete(url, data);
@@ -201,15 +208,13 @@ export function isResponseEmpty(url: string, data: unknown): boolean {
 }
 
 function qualifyingEntryHasTime(entry: Record<string, unknown>): boolean {
-  return ['Q1', 'Q2', 'Q3'].some(key => {
+  return ['Q1', 'Q2', 'Q3'].some((key) => {
     const t = entry[key];
     return typeof t === 'string' && t.trim() !== '' && t !== 'nan';
   });
 }
 
-function qualifyingRawResultsHaveTimes(
-  results: Array<Record<string, unknown>>
-): boolean {
+function qualifyingRawResultsHaveTimes(results: Array<Record<string, unknown>>): boolean {
   return results.some(qualifyingEntryHasTime);
 }
 
@@ -217,10 +222,7 @@ function qualifyingRawResultsHaveTimes(
  * True when cached qualifying data has driver order but no session times.
  * Busts permanent KV entries that would otherwise freeze blank Q1/Q2/Q3 columns.
  */
-export function shouldRevalidateIncompleteQualifying(
-  url: string,
-  data: unknown
-): boolean {
+export function shouldRevalidateIncompleteQualifying(url: string, data: unknown): boolean {
   if (classifyJolpicaUrl(url) !== 'roundData') return false;
   if (parseRoundEndpoint(url) !== 'qualifying') return false;
   const qualiResults = extractQualifyingResults(data);
@@ -306,7 +308,7 @@ function getFirstPracticeEndTime(race: CachedScheduleRace): Date | null {
 
 function getSessionEndTimeForEndpoint(
   endpoint: RoundEndpoint,
-  race: CachedScheduleRace
+  race: CachedScheduleRace,
 ): Date | null {
   switch (endpoint) {
     case 'qualifying':
@@ -331,9 +333,9 @@ export function isRoundDataSessionComplete(
   url: string,
   round: number,
   schedule?: CachedScheduleRace[],
-  now = new Date()
+  now = new Date(),
 ): boolean {
-  const race = schedule?.find(r => parseInt(r.round, 10) === round);
+  const race = schedule?.find((r) => parseInt(r.round, 10) === round);
   if (!race) return false;
   const sessionEnd = getSessionEndTimeForEndpoint(parseRoundEndpoint(url), race);
   if (!sessionEnd) return false;
@@ -354,7 +356,7 @@ function getRoundDataTtl(
   url: string,
   round: number,
   ctx: F1ApiContext | undefined,
-  now: Date
+  now: Date,
 ): CacheTtl {
   const latestConcluded = ctx?.latestConcludedRound ?? 0;
   if (latestConcluded > 0 && round < latestConcluded) return undefined;
@@ -379,7 +381,7 @@ export function getCacheTtl(
   url: string,
   data: unknown,
   ctx?: F1ApiContext,
-  now = new Date()
+  now = new Date(),
 ): CacheTtl {
   if (isResponseEmpty(url, data)) return TTL_DEFAULT;
   const year = parseYearFromJolpicaUrl(url);
@@ -396,7 +398,7 @@ const JOLPICA_BASE = 'https://api.jolpi.ca/ergast/f1';
 /** Drop in-memory + KV season standings so the next fetch cannot reuse pre-race points. */
 export async function invalidateSeasonStandingsCache(
   year: number,
-  ctx?: F1ApiContext
+  ctx?: F1ApiContext,
 ): Promise<void> {
   const urls = [
     `${JOLPICA_BASE}/${year}/driverStandings.json?limit=1000`,
@@ -420,13 +422,13 @@ export async function isJolpicaUrlCached(url: string, ctx: F1ApiContext): Promis
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function waitForRateLimit(ctx: F1ApiContext): Promise<void> {
   const prev = ctx.fetchQueuePromise ?? Promise.resolve();
   let release!: () => void;
-  const gate = new Promise<void>(resolve => {
+  const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
 
@@ -451,7 +453,11 @@ function buildFetchInit(ctx?: F1ApiContext, extra?: RequestInit): RequestInit | 
   return { ...extra, headers };
 }
 
-async function throttledFetch(url: string, ctx: F1ApiContext, init?: RequestInit): Promise<Response> {
+async function throttledFetch(
+  url: string,
+  ctx: F1ApiContext,
+  init?: RequestInit,
+): Promise<Response> {
   await waitForRateLimit(ctx);
   return fetch(url, init);
 }
@@ -469,7 +475,7 @@ export async function fetchJolpica(url: string, ctx?: F1ApiContext): Promise<Res
 
   const existing = ctx.inFlight.get(url);
   if (existing) {
-    const res = await existing as Response;
+    const res = (await existing) as Response;
     return res.clone();
   }
 
@@ -490,7 +496,7 @@ export async function fetchJolpica(url: string, ctx?: F1ApiContext): Promise<Res
 async function handleRateLimitRetry(
   url: string,
   attempt: number,
-  ctx?: F1ApiContext
+  ctx?: F1ApiContext,
 ): Promise<Error> {
   const err = new Error('Jolpica API error: Too Many Requests');
   if (attempt >= MAX_ATTEMPTS) return err;
@@ -504,7 +510,7 @@ async function executeSingleJolpicaAttempt(
   url: string,
   attempt: number,
   ctx: F1ApiContext | undefined,
-  fetchInit: RequestInit | undefined
+  fetchInit: RequestInit | undefined,
 ): Promise<Response | null> {
   if (ctx) ctx.apiCallCount++;
   const res = ctx ? await throttledFetch(url, ctx, fetchInit) : await fetch(url, fetchInit);
@@ -522,7 +528,7 @@ async function executeSingleJolpicaAttempt(
 async function fetchJolpicaUncached(
   url: string,
   ctx?: F1ApiContext,
-  init?: RequestInit
+  init?: RequestInit,
 ): Promise<Response> {
   const fetchInit = buildFetchInit(ctx, init);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -548,7 +554,7 @@ function getRevalidationReason(url: string, data: unknown, ctx: F1ApiContext): s
 async function readValidKvCache<T>(
   url: string,
   ctx: F1ApiContext | undefined,
-  parse: (data: unknown) => T
+  parse: (data: unknown) => T,
 ): Promise<{ hit: true; value: T } | { hit: false }> {
   if (!ctx?.kv) return { hit: false };
   const raw = await ctx.kv.get(kvCacheKey(url));
@@ -569,7 +575,7 @@ async function writeKvCacheIfNonEmpty(
   url: string,
   rawText: string,
   data: unknown,
-  ctx: F1ApiContext
+  ctx: F1ApiContext,
 ): Promise<void> {
   if (!ctx.kv || isResponseEmpty(url, data)) return;
   const ttl = getCacheTtl(url, data, ctx);
@@ -580,7 +586,10 @@ async function writeKvCacheIfNonEmpty(
   }
 }
 
-function getInMemoryOrInFlight<T>(url: string, ctx?: F1ApiContext): { hit: boolean; value?: Promise<T> | T } {
+function getInMemoryOrInFlight<T>(
+  url: string,
+  ctx?: F1ApiContext,
+): { hit: boolean; value?: Promise<T> | T } {
   if (!ctx) return { hit: false };
   const cached = ctx.cache.get(url);
   if (cached !== undefined && !(cached instanceof Response)) {
@@ -596,7 +605,7 @@ function getInMemoryOrInFlight<T>(url: string, ctx?: F1ApiContext): { hit: boole
 async function loadAndCacheJolpicaJson<T>(
   url: string,
   ctx: F1ApiContext | undefined,
-  parse: (data: unknown) => T
+  parse: (data: unknown) => T,
 ): Promise<T> {
   const kvResult = await readValidKvCache(url, ctx, parse);
   if (kvResult.hit) return kvResult.value;
@@ -617,7 +626,7 @@ async function loadAndCacheJolpicaJson<T>(
 export async function cachedJolpicaJson<T>(
   url: string,
   ctx: F1ApiContext | undefined,
-  parse: (data: unknown) => T
+  parse: (data: unknown) => T,
 ): Promise<T> {
   const existing = getInMemoryOrInFlight<T>(url, ctx);
   if (existing.hit) return existing.value as T;

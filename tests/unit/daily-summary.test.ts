@@ -1,15 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KV_DAILY_PUTS_PREFIX, KV_FREE_TIER_DAILY_WRITE_LIMIT, PROXY_LOGS_KEY } from '../../src/kv-ops';
+import {
+  KV_DAILY_PUTS_PREFIX,
+  KV_FREE_TIER_DAILY_WRITE_LIMIT,
+  PROXY_LOGS_KEY,
+} from '../../src/kv-ops';
 import { checkAndSendDailySummary } from '../../src/daily-summary';
 
 function createMockKv(initial: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(initial));
   return {
     store,
-    get: vi.fn<(key: string) => Promise<string | null>>(async (key: string) => store.get(key) ?? null),
-    put: vi.fn<(key: string, value: string) => Promise<void>>(async (key: string, value: string) => {
-      store.set(key, value);
-    }),
+    get: vi.fn<(key: string) => Promise<string | null>>(
+      async (key: string) => store.get(key) ?? null,
+    ),
+    put: vi.fn<(key: string, value: string) => Promise<void>>(
+      async (key: string, value: string) => {
+        store.set(key, value);
+      },
+    ),
     delete: vi.fn<(key: string) => Promise<void>>(async (key: string) => {
       store.delete(key);
     }),
@@ -27,7 +35,9 @@ describe('daily-summary', () => {
   });
 
   it('does not send before 6:00 AM Pacific (PDT) and sends at 6:00 AM Pacific', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }));
     const kv = createMockKv();
     const env = { F1_WIKI_STATE: kv, RESEND_API_KEY: 're_test' };
 
@@ -48,7 +58,9 @@ describe('daily-summary', () => {
   });
 
   it('respects PST (UTC-8) date window gating in winter', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }));
     const kv = createMockKv();
     const env = { F1_WIKI_STATE: kv, RESEND_API_KEY: 're_test' };
 
@@ -65,7 +77,9 @@ describe('daily-summary', () => {
   });
 
   it('skips when already sent today or when KV / API key is missing', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }));
     vi.setSystemTime(new Date('2026-06-15T15:00:00Z'));
 
     await checkAndSendDailySummary({});
@@ -79,7 +93,9 @@ describe('daily-summary', () => {
   });
 
   it('formats an empty / no-activity day cleanly with zero failures and green KV usage', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }));
     const kv = createMockKv();
     vi.setSystemTime(new Date('2026-06-15T15:00:00Z'));
 
@@ -97,14 +113,21 @@ describe('daily-summary', () => {
   });
 
   it('formats failures, warnings, fallback Unknown error, and high KV usage thresholds', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }));
     const dateStr = '2026-06-15';
     vi.setSystemTime(new Date(`${dateStr}T15:00:00Z`));
 
     const kv = createMockKv({
       [PROXY_LOGS_KEY]: JSON.stringify([
         { action: 'get_page', method: 'GET', success: true },
-        { action: 'edit_page', method: 'POST', success: false, errorReason: 'HTTP 429 Too Many Requests' },
+        {
+          action: 'edit_page',
+          method: 'POST',
+          success: false,
+          errorReason: 'HTTP 429 Too Many Requests',
+        },
         { action: 'login', method: 'POST', success: false },
       ]),
       missing_test_driver_flags: JSON.stringify(['Unknown flag for XYZ']),
@@ -132,7 +155,9 @@ describe('daily-summary', () => {
   });
 
   it('uses amber KV usage color at 50%-79% capacity', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }));
     const dateStr = '2026-06-15';
     vi.setSystemTime(new Date(`${dateStr}T15:00:00Z`));
     const kv = createMockKv({
@@ -157,7 +182,9 @@ describe('daily-summary', () => {
     const dateStr = '2026-06-15';
     vi.setSystemTime(new Date(`${dateStr}T15:00:00Z`));
     const kv = createMockKv({
-      [PROXY_LOGS_KEY]: JSON.stringify([{ action: 'edit', method: 'POST', success: false, errorReason: 'timeout' }]),
+      [PROXY_LOGS_KEY]: JSON.stringify([
+        { action: 'edit', method: 'POST', success: false, errorReason: 'timeout' },
+      ]),
       missing_test_driver_flags: JSON.stringify(['flag-warn']),
       f1_crawler_failures: JSON.stringify(['crawl-warn']),
     });

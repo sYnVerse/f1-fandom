@@ -132,12 +132,12 @@ export function parseTeamDriversRegistry(year: number, wikitext: string): TeamDr
 export function getStintWikiName(
   registry: TeamDriversRegistry,
   driverId: string,
-  constructorId: string
+  constructorId: string,
 ): string | null {
   return registry.stintByDriverConstructor.get(`${driverId}:${constructorId}`) ?? null;
 }
 
 export function driverHasNumberedStints(registry: TeamDriversRegistry, driverId: string): boolean {
   const entries = registry.stintsByDriverId.get(driverId) ?? [];
-  return entries.some(e => isNumberedStintName(e.stintWikiName, e.canonicalWikiName));
+  return entries.some((e) => isNumberedStintName(e.stintWikiName, e.canonicalWikiName));
 }

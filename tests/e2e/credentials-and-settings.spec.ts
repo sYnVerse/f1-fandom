@@ -24,7 +24,9 @@ test.describe('Dashboard boot, credentials, and connection testing', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('stores secrets only in sessionStorage and non-secrets in localStorage', async ({ page }) => {
+  test('stores secrets only in sessionStorage and non-secrets in localStorage', async ({
+    page,
+  }) => {
     await mockDashboardApis(page);
     await page.goto('/');
 
@@ -84,7 +86,7 @@ test.describe('Dashboard boot, credentials, and connection testing', () => {
           botUsername: 'LegacyBot@Auto',
           botPassword: 'legacy-password',
           sandboxPage: 'User:LegacyBot/Sandbox',
-        })
+        }),
       );
     });
     await page.goto('/');
@@ -111,7 +113,9 @@ test.describe('Dashboard boot, credentials, and connection testing', () => {
     await expect(page.locator('#wiki-domain')).toHaveValue('f1.fandom.com');
   });
 
-  test('handles empty credentials, success, and 401 failure on Test Bot Connection', async ({ page }) => {
+  test('handles empty credentials, success, and 401 failure on Test Bot Connection', async ({
+    page,
+  }) => {
     let loginCalls = 0;
     await mockDashboardApis(page, {
       wikiLogin: { success: true },

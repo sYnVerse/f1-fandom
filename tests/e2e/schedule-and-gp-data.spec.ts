@@ -1,11 +1,10 @@
 import { test, expect } from '@playwright/test';
-import {
-  expectConsoleLog,
-  mockDashboardApis,
-} from './fixtures';
+import { expectConsoleLog, mockDashboardApis } from './fixtures';
 
 test.describe('Schedule loading, tabs, GP data, and practice scraping', () => {
-  test('loads schedule, defaults to latest completed round, and updates practice URL slugs/IDs', async ({ page }) => {
+  test('loads schedule, defaults to latest completed round, and updates practice URL slugs/IDs', async ({
+    page,
+  }) => {
     await mockDashboardApis(page);
     await page.goto('/');
 
@@ -13,25 +12,25 @@ test.describe('Schedule loading, tabs, GP data, and practice scraping', () => {
     await expect(page.locator('#season-year')).toHaveValue('2026');
     await expect(page.locator('#race-round')).toHaveValue('19');
     await expect(page.locator('#practice-url-input')).toHaveValue(
-      'https://www.formula1.com/en/results/2026/races/1299/brazil/practice/1'
+      'https://www.formula1.com/en/results/2026/races/1299/brazil/practice/1',
     );
 
     // 2026 Round 3 (<= 3 uses 1278 + r = 1281) and Japanese -> japan
     await page.locator('#race-round').selectOption('3');
     await expect(page.locator('#practice-url-input')).toHaveValue(
-      'https://www.formula1.com/en/results/2026/races/1281/japan/practice/1'
+      'https://www.formula1.com/en/results/2026/races/1281/japan/practice/1',
     );
 
     // 2026 Round 4 (> 3 uses 1280 + r = 1284)
     await page.locator('#race-round').selectOption('4');
     await expect(page.locator('#practice-url-input')).toHaveValue(
-      'https://www.formula1.com/en/results/2026/races/1284/miami/practice/1'
+      'https://www.formula1.com/en/results/2026/races/1284/miami/practice/1',
     );
 
     // Abu Dhabi -> united-arab-emirates
     await page.locator('#race-round').selectOption('22');
     await expect(page.locator('#practice-url-input')).toHaveValue(
-      'https://www.formula1.com/en/results/2026/races/1302/united-arab-emirates/practice/1'
+      'https://www.formula1.com/en/results/2026/races/1302/united-arab-emirates/practice/1',
     );
 
     // Switch season to 2025
@@ -39,11 +38,13 @@ test.describe('Schedule loading, tabs, GP data, and practice scraping', () => {
     await expectConsoleLog(page, 'Loaded 1 rounds for season 2025.');
     await expect(page.locator('#race-round')).toHaveValue('1');
     await expect(page.locator('#practice-url-input')).toHaveValue(
-      'https://www.formula1.com/en/results/2025/races/1279/australia/practice/1'
+      'https://www.formula1.com/en/results/2025/races/1279/australia/practice/1',
     );
   });
 
-  test('defaults to first round when all races are in the future, and handles empty/error schedules', async ({ page }) => {
+  test('defaults to first round when all races are in the future, and handles empty/error schedules', async ({
+    page,
+  }) => {
     await mockDashboardApis(page, {
       schedule: {
         '2026': [
@@ -89,7 +90,11 @@ test.describe('Schedule loading, tabs, GP data, and practice scraping', () => {
 
     // Switch mock to Missing
     await page.route('**/api/wiki-status', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ exists: false }) })
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ exists: false }),
+      }),
     );
     await page.locator('#race-round').selectOption('1');
     await expect(page.locator('#wiki-status-badge')).toHaveText('Missing');
@@ -98,7 +103,11 @@ test.describe('Schedule loading, tabs, GP data, and practice scraping', () => {
 
     // Switch mock to error -> Unknown and hides both buttons
     await page.route('**/api/wiki-status', (route) =>
-      route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) })
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'boom' }),
+      }),
     );
     await page.locator('#race-round').selectOption('3');
     await expect(page.locator('#wiki-status-badge')).toHaveText('Unknown');
@@ -119,7 +128,11 @@ test.describe('Schedule loading, tabs, GP data, and practice scraping', () => {
     await expectConsoleLog(page, 'Blank template generated for');
 
     await page.route('**/api/generate-blank-gp**', (route) =>
-      route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'fail' }) })
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'fail' }),
+      }),
     );
     await page.locator('#create-page-btn').click();
     await expectConsoleLog(page, 'Failed to generate blank template:');
@@ -146,12 +159,17 @@ test.describe('Schedule loading, tabs, GP data, and practice scraping', () => {
     }
   });
 
-  test('fetches GP data, populates all wikitext editors, and auto-scrapes practice', async ({ page }) => {
+  test('fetches GP data, populates all wikitext editors, and auto-scrapes practice', async ({
+    page,
+  }) => {
     await mockDashboardApis(page);
     await page.goto('/');
 
     await page.getByRole('button', { name: 'Fetch GP Data' }).click();
-    await expectConsoleLog(page, 'Race results, Grid, Qualifying, and Standings wikitext generated successfully.');
+    await expectConsoleLog(
+      page,
+      'Race results, Grid, Qualifying, and Standings wikitext generated successfully.',
+    );
     await expectConsoleLog(page, 'Detected Sprint Race results for this round.');
     await expectConsoleLog(page, 'Practice tables scraped and generated successfully.');
 

@@ -45,16 +45,33 @@ import { get2026CumulativeStats, updateCorrectionText, updateTemplateContent } f
 import { getStatsF1Results, verifyResults } from './statsf1';
 
 const STATS_PREVIEW_TEMPLATES = [
-  'Championships', 'Distance', 'DistanceLed', 'Doubles', 'Entries',
-  'FastestLaps', 'FrontRows', 'Grand Chelems', 'HatTricks', 'Laps',
-  'LapsLed', 'Podiums', 'Points', 'Poles', 'RacesLed',
-  'SprintFastestLaps', 'SprintPodiums', 'SprintPoles', 'SprintWins', 'Starts', 'Wins',
+  'Championships',
+  'Distance',
+  'DistanceLed',
+  'Doubles',
+  'Entries',
+  'FastestLaps',
+  'FrontRows',
+  'Grand Chelems',
+  'HatTricks',
+  'Laps',
+  'LapsLed',
+  'Podiums',
+  'Points',
+  'Poles',
+  'RacesLed',
+  'SprintFastestLaps',
+  'SprintPodiums',
+  'SprintPoles',
+  'SprintWins',
+  'Starts',
+  'Wins',
 ];
 
 export function corsResponse(
   body: string | object,
   status = 200,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
 ): Response {
   const defaultHeaders: Record<string, string> = {
     'Access-Control-Allow-Origin': '*',
@@ -63,7 +80,7 @@ export function corsResponse(
     'Content-Type': 'application/json',
   };
   const emptyBody = status === 204 || status === 205 || status === 304;
-  const responseBody = emptyBody ? null : (typeof body === 'string' ? body : JSON.stringify(body));
+  const responseBody = emptyBody ? null : typeof body === 'string' ? body : JSON.stringify(body);
   return new Response(responseBody, { status, headers: { ...defaultHeaders, ...headers } });
 }
 
@@ -74,7 +91,7 @@ function isLocalhostHost(hostname: string): boolean {
 async function verifyTurnstile(
   token: string,
   secretKey: string | undefined,
-  request: Request
+  request: Request,
 ): Promise<boolean> {
   if (isLocalhostHost(new URL(request.url).hostname)) {
     console.log('Bypassing Turnstile verification on localhost.');
@@ -95,7 +112,7 @@ async function verifyTurnstile(
       method: 'POST',
       body: verifyBody,
     });
-    const result = await res.json() as { success: boolean };
+    const result = (await res.json()) as { success: boolean };
     return result.success;
   } catch (e) {
     console.error('Turnstile verification error:', e);
@@ -103,7 +120,11 @@ async function verifyTurnstile(
   }
 }
 
-async function requireValidTurnstile(token: string, env: any, request: Request): Promise<Response | null> {
+async function requireValidTurnstile(
+  token: string,
+  env: any,
+  request: Request,
+): Promise<Response | null> {
   const ok = await verifyTurnstile(token, env.TURNSTILE_SECRET_KEY, request);
   return ok ? null : corsResponse({ error: 'CAPTCHA verification failed. Please try again.' }, 403);
 }
@@ -131,11 +152,13 @@ async function handleGenerateBlankGp(url: URL, apiCtx: F1ApiContext): Promise<Re
   const year = parseInt(yearStr, 10);
   const round = parseInt(roundStr, 10);
   const schedule = await getSchedule(year, apiCtx);
-  const race = schedule.find(r => parseInt(r.round, 10) === round);
+  const race = schedule.find((r) => parseInt(r.round, 10) === round);
   if (!race) return corsResponse({ error: `Round ${round} not found in schedule` }, 404);
 
   const drivers = await getDriversForRaceWithFallback(year, round, apiCtx);
-  const officialName = await fetchOfficialRaceName(year, getF1RacingKey(race.raceName)).catch(() => null);
+  const officialName = await fetchOfficialRaceName(year, getF1RacingKey(race.raceName)).catch(
+    () => null,
+  );
   return corsResponse({ wikitext: generateBlankGPWikitext(race, drivers, officialName) });
 }
 
@@ -143,9 +166,13 @@ async function fetchStandingsForRaceData(year: number, round: number, apiCtx: F1
   const fetchPrev = round > 1;
   const [currentDrivers, prevDrivers, currentConstructors, prevConstructors] = await Promise.all([
     getDriverStandings(year, round, apiCtx).catch(() => []),
-    fetchPrev ? getDriverStandings(year, round - 1, apiCtx).catch(() => null) : Promise.resolve(null),
+    fetchPrev
+      ? getDriverStandings(year, round - 1, apiCtx).catch(() => null)
+      : Promise.resolve(null),
     getConstructorStandings(year, round, apiCtx).catch(() => []),
-    fetchPrev ? getConstructorStandings(year, round - 1, apiCtx).catch(() => null) : Promise.resolve(null),
+    fetchPrev
+      ? getConstructorStandings(year, round - 1, apiCtx).catch(() => null)
+      : Promise.resolve(null),
   ]);
   return { currentDrivers, prevDrivers, currentConstructors, prevConstructors };
 }
@@ -166,14 +193,15 @@ function buildRaceDataWikitexts(data: Awaited<ReturnType<typeof fetchRaceDataPay
     grid: generateGridWikitext(data.qualiResults),
     qualifying: generateQualifyingWikitext(data.qualiResults),
     race: generateRaceWikitext(data.raceResults, false),
-    sprint: data.sprintResults.length > 0
-      ? generateRaceWikitext(data.sprintResults, true)
-      : 'No sprint data available for this round.',
+    sprint:
+      data.sprintResults.length > 0
+        ? generateRaceWikitext(data.sprintResults, true)
+        : 'No sprint data available for this round.',
     standings: generateStandingsWikitext(
       data.currentDrivers,
       data.prevDrivers,
       data.currentConstructors,
-      data.prevConstructors
+      data.prevConstructors,
     ),
   };
 }
@@ -199,7 +227,13 @@ interface PracticeSessionFetchArgs {
 async function fetchSinglePracticeSession(args: PracticeSessionFetchArgs, sessionNum: 1 | 2 | 3) {
   const raceName = args.race?.raceName || 'Grand Prix';
   const res = await getPracticeSessionWithFallback(
-    args.yr, args.rd, raceName, args.race, sessionNum, args.drivers, args.apiCtx
+    args.yr,
+    args.rd,
+    raceName,
+    args.race,
+    sessionNum,
+    args.drivers,
+    args.apiCtx,
   ).catch(() => null);
   return res?.data ?? null;
 }
@@ -215,8 +249,12 @@ async function fetchPracticeSessionsForRace(args: PracticeSessionFetchArgs) {
 
 async function fetchPracticeSessionsByUrl(
   fp1Url: string,
-  drivers: any[]
-): Promise<{ fp1: Record<string, PracticeSessionData> | null; fp2: Record<string, PracticeSessionData> | null; fp3: Record<string, PracticeSessionData> | null }> {
+  drivers: any[],
+): Promise<{
+  fp1: Record<string, PracticeSessionData> | null;
+  fp2: Record<string, PracticeSessionData> | null;
+  fp3: Record<string, PracticeSessionData> | null;
+}> {
   const safeFp1Url = assertAllowedPracticeSessionUrl(fp1Url);
   const fp2Url = safeFp1Url.replace('/practice/1', '/practice/2');
   const fp3Url = safeFp1Url.replace('/practice/1', '/practice/3');
@@ -231,14 +269,30 @@ async function fetchPracticeSessionsByUrl(
 async function loadPracticeSessionsFromRequest(
   body: any,
   drivers: any[],
-  apiCtx: F1ApiContext
-): Promise<{ ok: true; sessions: { fp1: Record<string, PracticeSessionData> | null; fp2: Record<string, PracticeSessionData> | null; fp3: Record<string, PracticeSessionData> | null } } | { ok: false; response: Response }> {
+  apiCtx: F1ApiContext,
+): Promise<
+  | {
+      ok: true;
+      sessions: {
+        fp1: Record<string, PracticeSessionData> | null;
+        fp2: Record<string, PracticeSessionData> | null;
+        fp3: Record<string, PracticeSessionData> | null;
+      };
+    }
+  | { ok: false; response: Response }
+> {
   const yr = parseInt(body.year, 10);
   const rd = parseInt(body.round, 10);
   const schedule = await getSchedule(yr, apiCtx).catch(() => []);
-  const race = schedule.find(r => parseInt(r.round, 10) === rd);
+  const race = schedule.find((r) => parseInt(r.round, 10) === rd);
   if (!race && !body.url) {
-    return { ok: false, response: corsResponse({ error: 'Practice URL required when race schedule is unavailable' }, 400) };
+    return {
+      ok: false,
+      response: corsResponse(
+        { error: 'Practice URL required when race schedule is unavailable' },
+        400,
+      ),
+    };
   }
   const sessions = race
     ? await fetchPracticeSessionsForRace({ yr, rd, race, drivers, apiCtx })
@@ -246,7 +300,11 @@ async function loadPracticeSessionsFromRequest(
   return { ok: true, sessions };
 }
 
-async function validatePracticeRequest(request: Request, env: any, body: any): Promise<Response | null> {
+async function validatePracticeRequest(
+  request: Request,
+  env: any,
+  body: any,
+): Promise<Response | null> {
   if (!body.fallbackOnly) {
     const blocked = await requireValidTurnstile(body.turnstileToken, env, request);
     if (blocked) return blocked;
@@ -261,14 +319,17 @@ async function resolvePracticeScrapeResponse(
   body: any,
   drivers: any[],
   qualiResults: any,
-  apiCtx: F1ApiContext
+  apiCtx: F1ApiContext,
 ): Promise<Response> {
   if (body.fallbackOnly) {
     return corsResponse({ wikitext: generatePracticeWikitext({ drivers, qualiResults }) });
   }
   if (body.pastedHtml) {
     const mapped = mapDriverNames(parsePracticeHTML(body.pastedHtml), drivers);
-    return corsResponse({ wikitext: generatePracticeWikitext({ drivers, qualiResults, fp1: mapped }), fp1: mapped });
+    return corsResponse({
+      wikitext: generatePracticeWikitext({ drivers, qualiResults, fp1: mapped }),
+      fp1: mapped,
+    });
   }
   const loaded = await loadPracticeSessionsFromRequest(body, drivers, apiCtx);
   if (!loaded.ok) return loaded.response;
@@ -282,8 +343,12 @@ async function resolvePracticeScrapeResponse(
   return corsResponse({ wikitext, ...loaded.sessions });
 }
 
-async function handleScrapePractice(request: Request, env: any, apiCtx: F1ApiContext): Promise<Response> {
-  const body = await request.json() as any;
+async function handleScrapePractice(
+  request: Request,
+  env: any,
+  apiCtx: F1ApiContext,
+): Promise<Response> {
+  const body = (await request.json()) as any;
   const invalid = await validatePracticeRequest(request, env, body);
   if (invalid) return invalid;
 
@@ -302,7 +367,10 @@ async function handleScrapePractice(request: Request, env: any, apiCtx: F1ApiCon
   }
 }
 
-function validateWikiDomainOrResponse(domain: unknown, env: any): { ok: true; domain: string } | { ok: false; response: Response } {
+function validateWikiDomainOrResponse(
+  domain: unknown,
+  env: any,
+): { ok: true; domain: string } | { ok: false; response: Response } {
   try {
     return { ok: true, domain: assertAllowedWikiDomain(domain, resolveAllowedWikiHosts(env)) };
   } catch (e: any) {
@@ -313,17 +381,30 @@ function validateWikiDomainOrResponse(domain: unknown, env: any): { ok: true; do
   }
 }
 
-async function handleWikiRead(request: Request, env: any, includeContent: boolean): Promise<Response> {
-  const { domain, title } = await request.json() as any;
+async function handleWikiRead(
+  request: Request,
+  env: any,
+  includeContent: boolean,
+): Promise<Response> {
+  const { domain, title } = (await request.json()) as any;
   if (!domain || !title) return corsResponse({ error: 'Domain and title required' }, 400);
 
   const check = validateWikiDomainOrResponse(domain, env);
   if (!check.ok) return check.response;
 
   const pageInfo = await getPageContent(
-    check.domain, title, undefined, env.WIKI_API_ENDPOINT, env.PROXY_SECRET, env.F1_WIKI_STATE
+    check.domain,
+    title,
+    undefined,
+    env.WIKI_API_ENDPOINT,
+    env.PROXY_SECRET,
+    env.F1_WIKI_STATE,
   );
-  return corsResponse(includeContent ? { exists: pageInfo.exists, content: pageInfo.content } : { exists: pageInfo.exists });
+  return corsResponse(
+    includeContent
+      ? { exists: pageInfo.exists, content: pageInfo.content }
+      : { exists: pageInfo.exists },
+  );
 }
 
 function hasLoginCredentials(body: any): boolean {
@@ -331,7 +412,7 @@ function hasLoginCredentials(body: any): boolean {
 }
 
 async function handleWikiLoginTest(request: Request, env: any): Promise<Response> {
-  const body = await request.json() as any;
+  const body = (await request.json()) as any;
   const blocked = await requireValidTurnstile(body.turnstileToken, env, request);
   if (blocked) return blocked;
   if (!hasLoginCredentials(body)) {
@@ -340,8 +421,12 @@ async function handleWikiLoginTest(request: Request, env: any): Promise<Response
 
   try {
     await loginToWiki({
-      domain: body.domain, username: body.username, botPassword: body.password,
-      apiEndpoint: env.WIKI_API_ENDPOINT, proxySecret: env.PROXY_SECRET, kvState: env.F1_WIKI_STATE,
+      domain: body.domain,
+      username: body.username,
+      botPassword: body.password,
+      apiEndpoint: env.WIKI_API_ENDPOINT,
+      proxySecret: env.PROXY_SECRET,
+      kvState: env.F1_WIKI_STATE,
     });
     return corsResponse({ success: true });
   } catch (e: any) {
@@ -366,17 +451,24 @@ function resolveFinalPublishText(body: any, safeText: string): string {
 async function loginForPublish(env: any, request: Request, body: any) {
   await enforcePublishRateLimit(env.F1_WIKI_STATE, request);
   const creds = resolvePublishCredentials(env, {
-    domain: body.domain, username: body.username, password: body.password, ownerToken: body.ownerToken,
+    domain: body.domain,
+    username: body.username,
+    password: body.password,
+    ownerToken: body.ownerToken,
   });
   const session = await loginToWiki({
-    domain: creds.domain, username: creds.username, botPassword: creds.password,
-    apiEndpoint: env.WIKI_API_ENDPOINT, proxySecret: env.PROXY_SECRET, kvState: env.F1_WIKI_STATE,
+    domain: creds.domain,
+    username: creds.username,
+    botPassword: creds.password,
+    apiEndpoint: env.WIKI_API_ENDPOINT,
+    proxySecret: env.PROXY_SECRET,
+    kvState: env.F1_WIKI_STATE,
   });
   return { creds, session };
 }
 
 async function handlePublish(request: Request, env: any): Promise<Response> {
-  const body = await request.json() as any;
+  const body = (await request.json()) as any;
   const blocked = await requireValidTurnstile(body.turnstileToken, env, request);
   if (blocked) return blocked;
 
@@ -389,9 +481,12 @@ async function handlePublish(request: Request, env: any): Promise<Response> {
     const finalText = resolveFinalPublishText(body, safeText);
     const { creds, session } = await loginForPublish(env, request, body);
     await editPage(
-      creds.domain, session, safeTitle, finalText,
+      creds.domain,
+      session,
+      safeTitle,
+      finalText,
       body.summary || 'Semi-automated edit (https://christran.io/f1)',
-      env.WIKI_API_ENDPOINT
+      env.WIKI_API_ENDPOINT,
     );
     return corsResponse({ success: true });
   } catch (e: any) {
@@ -413,13 +508,20 @@ function buildVerificationReport(jolpiResults: any[], statsF1Results: any[] | nu
   if (!statsF1Results) {
     return {
       success: false,
-      mismatches: ['Could not fetch or parse classification data from StatsF1 (round might not have concluded yet).'],
+      mismatches: [
+        'Could not fetch or parse classification data from StatsF1 (round might not have concluded yet).',
+      ],
       statsF1Results: [],
       jolpiResults: mappedJolpi,
     };
   }
   const report = verifyResults(jolpiResults, statsF1Results);
-  return { success: report.success, mismatches: report.mismatches, statsF1Results, jolpiResults: mappedJolpi };
+  return {
+    success: report.success,
+    mismatches: report.mismatches,
+    statsF1Results,
+    jolpiResults: mappedJolpi,
+  };
 }
 
 async function buildStatPreviewEntry(args: {
@@ -432,16 +534,34 @@ async function buildStatPreviewEntry(args: {
 }) {
   const pageTitle = `Template:Stats/${args.templateName}`;
   const pageInfo = await getPageContent(
-    args.domain, pageTitle, undefined, args.env.WIKI_API_ENDPOINT, args.env.PROXY_SECRET, args.env.F1_WIKI_STATE
+    args.domain,
+    pageTitle,
+    undefined,
+    args.env.WIKI_API_ENDPOINT,
+    args.env.PROXY_SECRET,
+    args.env.F1_WIKI_STATE,
   ).catch(() => ({ exists: false, content: '' }));
   if (!pageInfo.exists) {
-    return { template: args.templateName, exists: false, changed: false, updates: [], wikitext: '' };
+    return {
+      template: args.templateName,
+      exists: false,
+      changed: false,
+      updates: [],
+      wikitext: '',
+    };
   }
   const updated = updateTemplateContent(args.templateName, pageInfo.content, args.cumulativeStats);
   const wikitext = args.raceName
     ? updateCorrectionText(updated.wikitext, 2026, args.raceName, args.winnerCode)
     : updated.wikitext;
-  return { template: args.templateName, exists: true, changed: updated.changed, updates: updated.updates, wikitext, currentWikitext: pageInfo.content };
+  return {
+    template: args.templateName,
+    exists: true,
+    changed: updated.changed,
+    updates: updated.updates,
+    wikitext,
+    currentWikitext: pageInfo.content,
+  };
 }
 
 function extractRaceWinnerCode(jolpiResults: any[]): string {
@@ -449,10 +569,15 @@ function extractRaceWinnerCode(jolpiResults: any[]): string {
 }
 
 function findRoundRaceName(schedule: any[], round: number): string {
-  return schedule.find(r => parseInt(r.round, 10) === round)?.raceName || '';
+  return schedule.find((r) => parseInt(r.round, 10) === round)?.raceName || '';
 }
 
-async function fetchStatsPreviewContext(env: any, apiCtx: F1ApiContext, round: number, forceRefresh: boolean) {
+async function fetchStatsPreviewContext(
+  env: any,
+  apiCtx: F1ApiContext,
+  round: number,
+  forceRefresh: boolean,
+) {
   const [cumulativeStats, jolpiResults, statsF1Results, schedule] = await Promise.all([
     get2026CumulativeStats({ env, upToRound: round, forceRefresh, ctx: apiCtx }),
     getRaceResult(2026, round, false, apiCtx).catch(() => []),
@@ -477,15 +602,21 @@ async function handleStatsPreview(url: URL, env: any, apiCtx: F1ApiContext): Pro
   const domain = env.DEFAULT_WIKI_DOMAIN || 'f1.fandom.com';
 
   try {
-    console.log(`Calculating cumulative stats up to round ${round}${forceRefresh ? ' (FORCE REFRESH)' : ''}...`);
+    console.log(
+      `Calculating cumulative stats up to round ${round}${forceRefresh ? ' (FORCE REFRESH)' : ''}...`,
+    );
     const ctx = await fetchStatsPreviewContext(env, apiCtx, round, forceRefresh);
     const previewResults = await Promise.all(
-      STATS_PREVIEW_TEMPLATES.map(templateName =>
+      STATS_PREVIEW_TEMPLATES.map((templateName) =>
         buildStatPreviewEntry({
-          env, domain, templateName,
-          raceName: ctx.raceName, winnerCode: ctx.winnerCode, cumulativeStats: ctx.cumulativeStats,
-        })
-      )
+          env,
+          domain,
+          templateName,
+          raceName: ctx.raceName,
+          winnerCode: ctx.winnerCode,
+          cumulativeStats: ctx.cumulativeStats,
+        }),
+      ),
     );
     return corsResponse({
       round,
@@ -510,7 +641,12 @@ async function publishSingleDashboardStatTemplate(args: {
   const pageTitle = `Template:Stats/${args.templateName}`;
   assertAllowedPublishTitle(pageTitle);
   const pageInfo = await getPageContent(
-    args.creds.domain, pageTitle, undefined, args.env.WIKI_API_ENDPOINT, args.env.PROXY_SECRET, args.env.F1_WIKI_STATE
+    args.creds.domain,
+    pageTitle,
+    undefined,
+    args.env.WIKI_API_ENDPOINT,
+    args.env.PROXY_SECRET,
+    args.env.F1_WIKI_STATE,
   );
   if (!pageInfo.exists) return { template: args.templateName, status: 'Not found' };
 
@@ -523,24 +659,36 @@ async function publishSingleDashboardStatTemplate(args: {
   assertPublishTextSize(finalText);
 
   await editPage(
-    args.creds.domain, args.session, pageTitle, finalText,
+    args.creds.domain,
+    args.session,
+    pageTitle,
+    finalText,
     `Semi-automated edit of stats template up to 2026 Round ${args.rd} (${args.raceName || `Round ${args.rd}`}) (https://christran.io/f1)`,
-    args.env.WIKI_API_ENDPOINT
+    args.env.WIKI_API_ENDPOINT,
   );
   return { template: args.templateName, status: 'Updated' };
 }
 
 async function fetchRoundStatsMetadata(env: any, apiCtx: F1ApiContext, rd: number) {
   console.log(`Calculating cumulative stats up to round ${rd} for publishing...`);
-  const cumulativeStats = await get2026CumulativeStats({ env, upToRound: rd, forceRefresh: false, ctx: apiCtx });
+  const cumulativeStats = await get2026CumulativeStats({
+    env,
+    upToRound: rd,
+    forceRefresh: false,
+    ctx: apiCtx,
+  });
   const schedule = await getSchedule(2026, apiCtx);
-  const raceName = schedule.find(r => parseInt(r.round, 10) === rd)?.raceName || '';
+  const raceName = schedule.find((r) => parseInt(r.round, 10) === rd)?.raceName || '';
   const results = await getRaceResult(2026, rd, false, apiCtx).catch(() => []);
   return { cumulativeStats, raceName, winnerCode: results[0]?.driver?.code || 'VER' };
 }
 
-async function handlePublishStats(request: Request, env: any, apiCtx: F1ApiContext): Promise<Response> {
-  const body = await request.json() as any;
+async function handlePublishStats(
+  request: Request,
+  env: any,
+  apiCtx: F1ApiContext,
+): Promise<Response> {
+  const body = (await request.json()) as any;
   const blocked = await requireValidTurnstile(body.turnstileToken, env, request);
   if (blocked) return blocked;
   if (!body.round) return corsResponse({ error: 'Missing required parameters' }, 400);
@@ -553,9 +701,16 @@ async function handlePublishStats(request: Request, env: any, apiCtx: F1ApiConte
 
     const publishResults = [];
     for (const templateName of safeTemplates) {
-      publishResults.push(await publishSingleDashboardStatTemplate({
-        env, creds, session, templateName, rd, ...meta,
-      }));
+      publishResults.push(
+        await publishSingleDashboardStatTemplate({
+          env,
+          creds,
+          session,
+          templateName,
+          rd,
+          ...meta,
+        }),
+      );
     }
     return corsResponse({ success: true, publishResults });
   } catch (e: any) {
@@ -566,7 +721,7 @@ async function handlePublishStats(request: Request, env: any, apiCtx: F1ApiConte
 export async function dispatchHttpRequest(
   request: Request,
   env: any,
-  apiCtx: F1ApiContext
+  apiCtx: F1ApiContext,
 ): Promise<Response> {
   const url = new URL(request.url);
   const routeKey = `${request.method} ${url.pathname}`;

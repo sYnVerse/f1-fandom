@@ -13,9 +13,15 @@ function createMemoryKv() {
   const store = new Map<string, string>();
   return {
     store,
-    async get(key: string) { return store.has(key) ? store.get(key)! : null; },
-    async put(key: string, value: string) { store.set(key, value); },
-    async delete(key: string) { store.delete(key); },
+    async get(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    async put(key: string, value: string) {
+      store.set(key, value);
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
     async list(opts?: { prefix?: string }) {
       const keys = Array.from(store.keys())
         .filter((k) => !opts?.prefix || k.startsWith(opts.prefix))
@@ -199,15 +205,17 @@ const SAMPLE_CONSTRUCTOR_STANDINGS_JSON = {
   },
 };
 
-function makeMockFetch(options: {
-  wikiExists?: boolean;
-  wikiContent?: string;
-  wikiLoginOk?: boolean;
-  turnstileOk?: boolean;
-  emptySchedule?: boolean;
-  statsF1Ok?: boolean;
-  editedPages?: Array<{ title: string; text: string; summary: string }>;
-} = {}) {
+function makeMockFetch(
+  options: {
+    wikiExists?: boolean;
+    wikiContent?: string;
+    wikiLoginOk?: boolean;
+    turnstileOk?: boolean;
+    emptySchedule?: boolean;
+    statsF1Ok?: boolean;
+    editedPages?: Array<{ title: string; text: string; summary: string }>;
+  } = {},
+) {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const parsedUrl = new URL(url);
@@ -225,9 +233,12 @@ function makeMockFetch(options: {
     // Jolpica API
     if (host === 'api.jolpi.ca' && pathname.startsWith('/ergast/f1/')) {
       if (pathname.endsWith('/2026.json') && parsedUrl.searchParams.get('limit') === '1000') {
-        return new Response(JSON.stringify(
-          options.emptySchedule ? { MRData: { RaceTable: { Races: [] } } } : SAMPLE_SCHEDULE_JSON
-        ), { status: 200 });
+        return new Response(
+          JSON.stringify(
+            options.emptySchedule ? { MRData: { RaceTable: { Races: [] } } } : SAMPLE_SCHEDULE_JSON,
+          ),
+          { status: 200 },
+        );
       }
       if (pathname.endsWith('/results.json')) {
         return new Response(JSON.stringify(SAMPLE_RACE_RESULTS_JSON), { status: 200 });
@@ -236,7 +247,9 @@ function makeMockFetch(options: {
         return new Response(JSON.stringify(SAMPLE_QUALI_JSON), { status: 200 });
       }
       if (pathname.endsWith('/sprint.json')) {
-        return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), { status: 200 });
+        return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), {
+          status: 200,
+        });
       }
       if (pathname.endsWith('/driverStandings.json')) {
         return new Response(JSON.stringify(SAMPLE_DRIVER_STANDINGS_JSON), { status: 200 });
@@ -248,9 +261,13 @@ function makeMockFetch(options: {
         return new Response(JSON.stringify(SAMPLE_DRIVERS_JSON), { status: 200 });
       }
       if (pathname.endsWith('/laps.json')) {
-        return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), { status: 200 });
+        return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), {
+          status: 200,
+        });
       }
-      return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), { status: 200 });
+      return new Response(JSON.stringify({ MRData: { RaceTable: { Races: [] } } }), {
+        status: 200,
+      });
     }
 
     // StatsF1
@@ -260,13 +277,15 @@ function makeMockFetch(options: {
       }
       return new Response(
         `<table id="GV_Stats"><tr><td>1</td><td>1</td><td>Max VERSTAPPEN</td><td>Red Bull</td><td>P</td><td>58</td><td>1:30:00</td><td>25</td></tr><tr><td>2</td><td>4</td><td>Lando NORRIS</td><td>McLaren</td><td>P</td><td>58</td><td>+1.234</td><td>18</td></tr></table>`,
-        { status: 200 }
+        { status: 200 },
       );
     }
 
     // F1.com official race name
     if (host === 'www.formula1.com' || host === 'formula1.com') {
-      return new Response('<html><title>2026 Australian Grand Prix</title></html>', { status: 200 });
+      return new Response('<html><title>2026 Australian Grand Prix</title></html>', {
+        status: 200,
+      });
     }
 
     // MediaWiki API
@@ -274,14 +293,22 @@ function makeMockFetch(options: {
       const bodyStr = typeof init?.body === 'string' ? init.body : '';
       const params = new URLSearchParams(bodyStr);
 
-      if (parsedUrl.searchParams.get('meta') === 'tokens' && parsedUrl.searchParams.get('type') === 'login') {
+      if (
+        parsedUrl.searchParams.get('meta') === 'tokens' &&
+        parsedUrl.searchParams.get('type') === 'login'
+      ) {
         return new Response(JSON.stringify({ query: { tokens: { logintoken: 'tok-login' } } }), {
           status: 200,
           headers: { 'set-cookie': 'session=abc; Path=/' },
         });
       }
-      if (parsedUrl.searchParams.get('meta') === 'tokens' && parsedUrl.searchParams.get('type') === 'csrf') {
-        return new Response(JSON.stringify({ query: { tokens: { csrftoken: 'tok-csrf' } } }), { status: 200 });
+      if (
+        parsedUrl.searchParams.get('meta') === 'tokens' &&
+        parsedUrl.searchParams.get('type') === 'csrf'
+      ) {
+        return new Response(JSON.stringify({ query: { tokens: { csrftoken: 'tok-csrf' } } }), {
+          status: 200,
+        });
       }
       if (parsedUrl.searchParams.get('action') === 'query' || params.get('action') === 'query') {
         // Page content query
@@ -293,12 +320,18 @@ function makeMockFetch(options: {
               revisions: [{ '*': options.wikiContent ?? '==Standings==\nOld text' }],
             }
           : { missing: '' };
-        return new Response(JSON.stringify({ query: { pages: { [exists ? '100' : '-1']: pageObj } } }), { status: 200 });
+        return new Response(
+          JSON.stringify({ query: { pages: { [exists ? '100' : '-1']: pageObj } } }),
+          { status: 200 },
+        );
       }
 
       if (params.get('action') === 'login') {
         if (options.wikiLoginOk === false) {
-          return new Response(JSON.stringify({ login: { result: 'Failed', reason: 'Bad password' } }), { status: 200 });
+          return new Response(
+            JSON.stringify({ login: { result: 'Failed', reason: 'Bad password' } }),
+            { status: 200 },
+          );
         }
         return new Response(JSON.stringify({ login: { result: 'Success' } }), {
           status: 200,
@@ -323,7 +356,11 @@ function makeMockFetch(options: {
 async function testCoreRoutes(baseEnv: Record<string, any>): Promise<void> {
   // 1. OPTIONS CORS preflight
   {
-    const res = await worker.fetch(new Request('http://localhost/api/schedule', { method: 'OPTIONS' }), baseEnv, {});
+    const res = await worker.fetch(
+      new Request('http://localhost/api/schedule', { method: 'OPTIONS' }),
+      baseEnv,
+      {},
+    );
     assert(res.status === 204, `OPTIONS expected 204, got ${res.status}`);
     assert(res.headers.get('Access-Control-Allow-Origin') === '*', 'CORS origin header');
     console.log('PASS: OPTIONS preflight');
@@ -358,9 +395,13 @@ async function testReadDataRoutes(baseEnv: Record<string, any>): Promise<void> {
     const bad = await worker.fetch(new Request('http://localhost/api/schedule'), baseEnv, {});
     assert(bad.status === 400, 'missing year -> 400');
 
-    const ok = await worker.fetch(new Request('http://localhost/api/schedule?year=2026'), baseEnv, {});
+    const ok = await worker.fetch(
+      new Request('http://localhost/api/schedule?year=2026'),
+      baseEnv,
+      {},
+    );
     assert(ok.status === 200, `schedule expected 200, got ${ok.status}`);
-    const data = await ok.json() as any;
+    const data = (await ok.json()) as any;
     assert(Array.isArray(data.schedule) && data.schedule.length === 1, 'schedule returned 1 race');
     console.log('PASS: GET /api/schedule');
   }
@@ -368,28 +409,51 @@ async function testReadDataRoutes(baseEnv: Record<string, any>): Promise<void> {
   // 5. /api/generate-blank-gp
   {
     globalThis.fetch = makeMockFetch() as any;
-    const bad = await worker.fetch(new Request('http://localhost/api/generate-blank-gp?year=2026'), baseEnv, {});
+    const bad = await worker.fetch(
+      new Request('http://localhost/api/generate-blank-gp?year=2026'),
+      baseEnv,
+      {},
+    );
     assert(bad.status === 400, 'missing round -> 400');
 
-    const notFound = await worker.fetch(new Request('http://localhost/api/generate-blank-gp?year=2026&round=99'), baseEnv, {});
+    const notFound = await worker.fetch(
+      new Request('http://localhost/api/generate-blank-gp?year=2026&round=99'),
+      baseEnv,
+      {},
+    );
     assert(notFound.status === 404, 'unknown round -> 404');
 
-    const ok = await worker.fetch(new Request('http://localhost/api/generate-blank-gp?year=2026&round=1'), baseEnv, {});
+    const ok = await worker.fetch(
+      new Request('http://localhost/api/generate-blank-gp?year=2026&round=1'),
+      baseEnv,
+      {},
+    );
     assert(ok.status === 200, `generate-blank-gp expected 200, got ${ok.status}`);
-    const data = await ok.json() as any;
-    assert(typeof data.wikitext === 'string' && data.wikitext.includes('Infobox'), 'generated blank GP wikitext');
+    const data = (await ok.json()) as any;
+    assert(
+      typeof data.wikitext === 'string' && data.wikitext.includes('Infobox'),
+      'generated blank GP wikitext',
+    );
     console.log('PASS: GET /api/generate-blank-gp');
   }
 
   // 6. /api/race-data
   {
     globalThis.fetch = makeMockFetch() as any;
-    const bad = await worker.fetch(new Request('http://localhost/api/race-data?year=2026'), baseEnv, {});
+    const bad = await worker.fetch(
+      new Request('http://localhost/api/race-data?year=2026'),
+      baseEnv,
+      {},
+    );
     assert(bad.status === 400, 'race-data missing round -> 400');
 
-    const ok = await worker.fetch(new Request('http://localhost/api/race-data?year=2026&round=1'), baseEnv, {});
+    const ok = await worker.fetch(
+      new Request('http://localhost/api/race-data?year=2026&round=1'),
+      baseEnv,
+      {},
+    );
     assert(ok.status === 200, `race-data expected 200, got ${ok.status}`);
-    const data = await ok.json() as any;
+    const data = (await ok.json()) as any;
     assert(Array.isArray(data.drivers) && data.drivers.length === 2, 'race-data drivers');
     assert(typeof data.wikitexts.grid === 'string', 'grid wikitext');
     assert(typeof data.wikitexts.qualifying === 'string', 'qualifying wikitext');
@@ -405,19 +469,27 @@ async function testScrapePracticeRoute(baseEnv: Record<string, any>): Promise<vo
   const secretEnv = { ...baseEnv, TURNSTILE_SECRET_KEY: 'secret-key' };
 
   const blocked = await worker.fetch(
-    jsonReq('https://dashboard.example.com/api/scrape-practice', { year: 2026, round: 1, turnstileToken: 'bad' }),
+    jsonReq('https://dashboard.example.com/api/scrape-practice', {
+      year: 2026,
+      round: 1,
+      turnstileToken: 'bad',
+    }),
     secretEnv,
-    {}
+    {},
   );
   assert(blocked.status === 403, `turnstile failure -> 403, got ${blocked.status}`);
 
   const fb = await worker.fetch(
-    jsonReq('https://dashboard.example.com/api/scrape-practice', { year: 2026, round: 1, fallbackOnly: true }),
+    jsonReq('https://dashboard.example.com/api/scrape-practice', {
+      year: 2026,
+      round: 1,
+      fallbackOnly: true,
+    }),
     secretEnv,
-    {}
+    {},
   );
   assert(fb.status === 200, `fallbackOnly bypass -> 200, got ${fb.status}`);
-  const fbData = await fb.json() as any;
+  const fbData = (await fb.json()) as any;
   assert(typeof fbData.wikitext === 'string', 'fallbackOnly wikitext');
 
   const bad = await worker.fetch(jsonReq('http://localhost/api/scrape-practice', {}), baseEnv, {});
@@ -425,16 +497,20 @@ async function testScrapePracticeRoute(baseEnv: Record<string, any>): Promise<vo
 
   const freshKvEnv = { ...baseEnv, F1_WIKI_STATE: createMemoryKv() };
   const ssrf = await worker.fetch(
-    jsonReq('http://localhost/api/scrape-practice', { year: 2026, round: 1, url: 'https://evil.example/practice/1' }),
+    jsonReq('http://localhost/api/scrape-practice', {
+      year: 2026,
+      round: 1,
+      url: 'https://evil.example/practice/1',
+    }),
     freshKvEnv,
-    {}
+    {},
   );
   assert(ssrf.status === 400, `disallowed practice URL -> 400, got ${ssrf.status}`);
 
   const noUrl = await worker.fetch(
     jsonReq('http://localhost/api/scrape-practice', { year: 2026, round: 1 }),
     freshKvEnv,
-    {}
+    {},
   );
   assert(noUrl.status === 400, `missing URL without schedule -> 400, got ${noUrl.status}`);
 
@@ -442,13 +518,14 @@ async function testScrapePracticeRoute(baseEnv: Record<string, any>): Promise<vo
     jsonReq('http://localhost/api/scrape-practice', {
       year: 2026,
       round: 1,
-      pastedHtml: '<table><tr><td>1</td><td>1</td><td>Max Verstappen</td><td>Red Bull</td><td>1:20.123</td><td>15</td></tr></table>',
+      pastedHtml:
+        '<table><tr><td>1</td><td>1</td><td>Max Verstappen</td><td>Red Bull</td><td>1:20.123</td><td>15</td></tr></table>',
     }),
     baseEnv,
-    {}
+    {},
   );
   assert(pasted.status === 200, `pastedHtml -> 200, got ${pasted.status}`);
-  const pastedData = await pasted.json() as any;
+  const pastedData = (await pasted.json()) as any;
   assert(typeof pastedData.wikitext === 'string', 'pastedHtml wikitext');
   console.log('PASS: POST /api/scrape-practice');
 }
@@ -456,45 +533,89 @@ async function testScrapePracticeRoute(baseEnv: Record<string, any>): Promise<vo
 async function testWikiReadAndLoginRoutes(baseEnv: Record<string, any>): Promise<void> {
   // 8. /api/wiki-status and /api/wiki-content
   {
-    globalThis.fetch = makeMockFetch({ wikiExists: true, wikiContent: 'Sample wiki content' }) as any;
-    const bad = await worker.fetch(jsonReq('http://localhost/api/wiki-status', { domain: 'f1.fandom.com' }), baseEnv, {});
+    globalThis.fetch = makeMockFetch({
+      wikiExists: true,
+      wikiContent: 'Sample wiki content',
+    }) as any;
+    const bad = await worker.fetch(
+      jsonReq('http://localhost/api/wiki-status', { domain: 'f1.fandom.com' }),
+      baseEnv,
+      {},
+    );
     assert(bad.status === 400, 'wiki-status missing title -> 400');
 
-    const ssrf1 = await worker.fetch(jsonReq('http://localhost/api/wiki-status', { domain: 'evil.com', title: 'Test' }), baseEnv, {});
+    const ssrf1 = await worker.fetch(
+      jsonReq('http://localhost/api/wiki-status', { domain: 'evil.com', title: 'Test' }),
+      baseEnv,
+      {},
+    );
     assert(ssrf1.status === 400, 'wiki-status SSRF -> 400');
 
-    const okStatus = await worker.fetch(jsonReq('http://localhost/api/wiki-status', { domain: 'f1.fandom.com', title: '2026 Australian Grand Prix' }), baseEnv, {});
+    const okStatus = await worker.fetch(
+      jsonReq('http://localhost/api/wiki-status', {
+        domain: 'f1.fandom.com',
+        title: '2026 Australian Grand Prix',
+      }),
+      baseEnv,
+      {},
+    );
     assert(okStatus.status === 200, 'wiki-status valid -> 200');
     assert(((await okStatus.json()) as any).exists === true, 'wiki-status exists true');
 
-    const ssrf2 = await worker.fetch(jsonReq('http://localhost/api/wiki-content', { domain: 'http://127.0.0.1', title: 'Test' }), baseEnv, {});
+    const ssrf2 = await worker.fetch(
+      jsonReq('http://localhost/api/wiki-content', { domain: 'http://127.0.0.1', title: 'Test' }),
+      baseEnv,
+      {},
+    );
     assert(ssrf2.status === 400, 'wiki-content SSRF -> 400');
 
-    const okContent = await worker.fetch(jsonReq('http://localhost/api/wiki-content', { domain: 'f1.fandom.com', title: '2026 Australian Grand Prix' }), baseEnv, {});
+    const okContent = await worker.fetch(
+      jsonReq('http://localhost/api/wiki-content', {
+        domain: 'f1.fandom.com',
+        title: '2026 Australian Grand Prix',
+      }),
+      baseEnv,
+      {},
+    );
     assert(okContent.status === 200, 'wiki-content valid -> 200');
-    const contentData = await okContent.json() as any;
-    assert(contentData.exists === true && contentData.content === 'Sample wiki content', 'wiki-content payload');
+    const contentData = (await okContent.json()) as any;
+    assert(
+      contentData.exists === true && contentData.content === 'Sample wiki content',
+      'wiki-content payload',
+    );
     console.log('PASS: POST /api/wiki-status and /api/wiki-content');
   }
 
   // 9. /api/wiki-login-test
   {
-    const missing = await worker.fetch(jsonReq('http://localhost/api/wiki-login-test', { domain: 'f1.fandom.com' }), baseEnv, {});
+    const missing = await worker.fetch(
+      jsonReq('http://localhost/api/wiki-login-test', { domain: 'f1.fandom.com' }),
+      baseEnv,
+      {},
+    );
     assert(missing.status === 400, 'login-test missing creds -> 400');
 
     globalThis.fetch = makeMockFetch({ wikiLoginOk: false }) as any;
     const fail = await worker.fetch(
-      jsonReq('http://localhost/api/wiki-login-test', { domain: 'f1.fandom.com', username: 'Bot', password: 'wrong' }),
+      jsonReq('http://localhost/api/wiki-login-test', {
+        domain: 'f1.fandom.com',
+        username: 'Bot',
+        password: 'wrong',
+      }),
       baseEnv,
-      {}
+      {},
     );
     assert(fail.status === 401, `login-test fail -> 401, got ${fail.status}`);
 
     globalThis.fetch = makeMockFetch({ wikiLoginOk: true }) as any;
     const ok = await worker.fetch(
-      jsonReq('http://localhost/api/wiki-login-test', { domain: 'f1.fandom.com', username: 'Bot', password: 'ok' }),
+      jsonReq('http://localhost/api/wiki-login-test', {
+        domain: 'f1.fandom.com',
+        username: 'Bot',
+        password: 'ok',
+      }),
       baseEnv,
-      {}
+      {},
     );
     assert(ok.status === 200 && ((await ok.json()) as any).success === true, 'login-test success');
     console.log('PASS: POST /api/wiki-login-test');
@@ -514,37 +635,51 @@ async function testPublishRoute(baseEnv: Record<string, any>): Promise<void> {
 
   const badOwner = await worker.fetch(
     jsonReq('http://localhost/api/publish', {
-      domain: 'f1.fandom.com', username: 'Bot@Test', password: 'secret',
-      title: '2026 Australian Grand Prix', text: 'hello', ownerToken: 'bad',
+      domain: 'f1.fandom.com',
+      username: 'Bot@Test',
+      password: 'secret',
+      title: '2026 Australian Grand Prix',
+      text: 'hello',
+      ownerToken: 'bad',
     }),
     guardEnv,
-    {}
+    {},
   );
   assert(badOwner.status === 403, `bad ownerToken -> 403, got ${badOwner.status}`);
 
   const badTitle = await worker.fetch(
     jsonReq('http://localhost/api/publish', {
-      domain: 'f1.fandom.com', username: 'Bot@Test', password: 'secret',
-      title: 'Main Page', text: 'hello', ownerToken: 'owner-tok',
+      domain: 'f1.fandom.com',
+      username: 'Bot@Test',
+      password: 'secret',
+      title: 'Main Page',
+      text: 'hello',
+      ownerToken: 'owner-tok',
     }),
     guardEnv,
-    {}
+    {},
   );
   assert(badTitle.status === 400, `disallowed title -> 400, got ${badTitle.status}`);
 
   const badUser = await worker.fetch(
     jsonReq('http://localhost/api/publish', {
-      domain: 'f1.fandom.com', username: 'Evil', password: 'secret',
-      title: '2026 Australian Grand Prix', text: 'hello', ownerToken: 'owner-tok',
+      domain: 'f1.fandom.com',
+      username: 'Evil',
+      password: 'secret',
+      title: '2026 Australian Grand Prix',
+      text: 'hello',
+      ownerToken: 'owner-tok',
     }),
     guardEnv,
-    {}
+    {},
   );
   assert(badUser.status === 401, `wrong bot user -> 401, got ${badUser.status}`);
 
   const okSection = await worker.fetch(
     jsonReq('http://localhost/api/publish', {
-      domain: 'f1.fandom.com', username: 'Bot@Test', password: 'secret',
+      domain: 'f1.fandom.com',
+      username: 'Bot@Test',
+      password: 'secret',
       title: '2026 Australian Grand Prix',
       sectionHeader: '===Results===',
       currentFullText: '===Results===\nOld\n===Standings===\nKeep',
@@ -552,10 +687,15 @@ async function testPublishRoute(baseEnv: Record<string, any>): Promise<void> {
       ownerToken: 'owner-tok',
     }),
     guardEnv,
-    {}
+    {},
   );
   assert(okSection.status === 200, `section publish -> 200, got ${okSection.status}`);
-  assert(editedPages.length === 1 && editedPages[0].text.includes('New') && editedPages[0].text.includes('Keep'), 'section edit preserved sibling section');
+  assert(
+    editedPages.length === 1 &&
+      editedPages[0].text.includes('New') &&
+      editedPages[0].text.includes('Keep'),
+    'section edit preserved sibling section',
+  );
   console.log('PASS: POST /api/publish');
 }
 
@@ -569,12 +709,18 @@ async function testStatsRoutes(baseEnv: Record<string, any>): Promise<void> {
     const ok = await worker.fetch(
       new Request('http://localhost/api/stats-preview?round=1'),
       { ...baseEnv, F1_WIKI_STATE: createMemoryKv() },
-      {}
+      {},
     );
     assert(ok.status === 200, `stats-preview -> 200, got ${ok.status}`);
-    const data = await ok.json() as any;
-    assert(Array.isArray(data.previewResults) && data.previewResults.length === 21, '21 stats templates returned');
-    assert(data.verification.success === false && data.verification.mismatches.length > 0, 'StatsF1 down reported gracefully');
+    const data = (await ok.json()) as any;
+    assert(
+      Array.isArray(data.previewResults) && data.previewResults.length === 21,
+      '21 stats templates returned',
+    );
+    assert(
+      data.verification.success === false && data.verification.mismatches.length > 0,
+      'StatsF1 down reported gracefully',
+    );
     console.log('PASS: GET /api/stats-preview');
   }
 
@@ -590,27 +736,47 @@ async function testStatsRoutes(baseEnv: Record<string, any>): Promise<void> {
     };
 
     const missingRound = await worker.fetch(
-      jsonReq('http://localhost/api/publish-stats', { domain: 'f1.fandom.com', username: 'Bot@Test', password: 'secret', templatesToUpdate: ['Wins'] }),
+      jsonReq('http://localhost/api/publish-stats', {
+        domain: 'f1.fandom.com',
+        username: 'Bot@Test',
+        password: 'secret',
+        templatesToUpdate: ['Wins'],
+      }),
       statsEnv,
-      {}
+      {},
     );
     assert(missingRound.status === 400, 'publish-stats missing round -> 400');
 
     const badTpl = await worker.fetch(
-      jsonReq('http://localhost/api/publish-stats', { domain: 'f1.fandom.com', username: 'Bot@Test', password: 'secret', round: 1, templatesToUpdate: ['Bogus'] }),
+      jsonReq('http://localhost/api/publish-stats', {
+        domain: 'f1.fandom.com',
+        username: 'Bot@Test',
+        password: 'secret',
+        round: 1,
+        templatesToUpdate: ['Bogus'],
+      }),
       statsEnv,
-      {}
+      {},
     );
     assert(badTpl.status === 400, 'publish-stats bad template -> 400');
 
     const ok = await worker.fetch(
-      jsonReq('http://localhost/api/publish-stats', { domain: 'f1.fandom.com', username: 'Bot@Test', password: 'secret', round: 1, templatesToUpdate: ['Wins'] }),
+      jsonReq('http://localhost/api/publish-stats', {
+        domain: 'f1.fandom.com',
+        username: 'Bot@Test',
+        password: 'secret',
+        round: 1,
+        templatesToUpdate: ['Wins'],
+      }),
       statsEnv,
-      {}
+      {},
     );
     assert(ok.status === 200, `publish-stats -> 200, got ${ok.status}`);
-    const data = await ok.json() as any;
-    assert(data.success === true && data.publishResults[0].status === 'Not found', 'non-existent template reports Not found');
+    const data = (await ok.json()) as any;
+    assert(
+      data.success === true && data.publishResults[0].status === 'Not found',
+      'non-existent template reports Not found',
+    );
     console.log('PASS: POST /api/publish-stats');
   }
 }

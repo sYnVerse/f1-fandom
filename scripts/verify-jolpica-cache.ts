@@ -13,7 +13,16 @@ import {
   shouldRevalidateMismatchedRoundStandings,
   kvCacheKey,
 } from '../src/f1-api-cache';
-import { getSchedule, getRaceResult, hasQualifyingSessionTimes, getDriversForRaceWithFallback, getDriverConstructor, driversFromBulkPayloads, fetchRoundJolpicaData, normalizeScheduleRaces } from '../src/f1-api';
+import {
+  getSchedule,
+  getRaceResult,
+  hasQualifyingSessionTimes,
+  getDriversForRaceWithFallback,
+  getDriverConstructor,
+  driversFromBulkPayloads,
+  fetchRoundJolpicaData,
+  normalizeScheduleRaces,
+} from '../src/f1-api';
 
 const BASE = 'https://api.jolpi.ca/ergast/f1';
 const SCHEDULE_URL = `${BASE}/2026.json?limit=1000`;
@@ -26,62 +35,91 @@ let lastFetchInit: RequestInit | undefined;
 const originalFetch = globalThis.fetch;
 
 function scheduleResponse2026() {
-  return new Response(JSON.stringify({
-    MRData: {
-      RaceTable: {
-        Races: [{
-          season: '2026',
-          round: '1',
-          raceName: 'Test GP',
-          Circuit: { circuitId: 'test', circuitName: 'Test', Location: { locality: 'X', country: 'Y' } },
-          date: '2020-01-01',
-          time: '12:00:00Z',
-        }, {
-          season: '2026',
-          round: '9',
-          raceName: 'British Grand Prix',
-          Circuit: { circuitId: 'silverstone', circuitName: 'Silverstone', Location: { locality: 'X', country: 'Y' } },
-          date: '2026-07-05',
-          time: '15:00:00Z',
-          Sprint: { date: '2026-07-04', time: '11:00:00Z' },
-          SprintQualifying: { date: '2026-07-03', time: '15:30:00Z' },
-        }],
+  return new Response(
+    JSON.stringify({
+      MRData: {
+        RaceTable: {
+          Races: [
+            {
+              season: '2026',
+              round: '1',
+              raceName: 'Test GP',
+              Circuit: {
+                circuitId: 'test',
+                circuitName: 'Test',
+                Location: { locality: 'X', country: 'Y' },
+              },
+              date: '2020-01-01',
+              time: '12:00:00Z',
+            },
+            {
+              season: '2026',
+              round: '9',
+              raceName: 'British Grand Prix',
+              Circuit: {
+                circuitId: 'silverstone',
+                circuitName: 'Silverstone',
+                Location: { locality: 'X', country: 'Y' },
+              },
+              date: '2026-07-05',
+              time: '15:00:00Z',
+              Sprint: { date: '2026-07-04', time: '11:00:00Z' },
+              SprintQualifying: { date: '2026-07-03', time: '15:30:00Z' },
+            },
+          ],
+        },
       },
-    },
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 function scheduleResponse2025() {
-  return new Response(JSON.stringify({
-    MRData: {
-      RaceTable: {
-        Races: [{
-          season: '2025',
-          round: '9',
-          raceName: 'Spanish Grand Prix',
-          Circuit: { circuitId: 'catalunya', circuitName: 'Catalunya', Location: { locality: 'X', country: 'Y' } },
-          date: '2025-06-01',
-          time: '12:00:00Z',
-        }],
+  return new Response(
+    JSON.stringify({
+      MRData: {
+        RaceTable: {
+          Races: [
+            {
+              season: '2025',
+              round: '9',
+              raceName: 'Spanish Grand Prix',
+              Circuit: {
+                circuitId: 'catalunya',
+                circuitName: 'Catalunya',
+                Location: { locality: 'X', country: 'Y' },
+              },
+              date: '2025-06-01',
+              time: '12:00:00Z',
+            },
+          ],
+        },
       },
-    },
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 function resultsResponse() {
-  return new Response(JSON.stringify({
-    MRData: { RaceTable: { Races: [{ Results: [{ position: '1', grid: '1' }] }] } },
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return new Response(
+    JSON.stringify({
+      MRData: { RaceTable: { Races: [{ Results: [{ position: '1', grid: '1' }] }] } },
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 function standingsResponse(round: string) {
-  return new Response(JSON.stringify({
-    MRData: {
-      StandingsTable: {
-        StandingsLists: [{ round, DriverStandings: [{ position: '1' }] }],
+  return new Response(
+    JSON.stringify({
+      MRData: {
+        StandingsTable: {
+          StandingsLists: [{ round, DriverStandings: [{ position: '1' }] }],
+        },
       },
-    },
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -142,11 +180,11 @@ async function testScheduleDedup() {
 async function testRaceResultDedup() {
   fetchCount = 0;
   const ctx = createF1ApiContext();
-  await Promise.all([
-    getRaceResult(2026, 1, false, ctx),
-    getRaceResult(2026, 1, false, ctx),
-  ]);
-  assert(fetchCount === 1, `Expected 1 fetch for 2 concurrent getRaceResult calls, got ${fetchCount}`);
+  await Promise.all([getRaceResult(2026, 1, false, ctx), getRaceResult(2026, 1, false, ctx)]);
+  assert(
+    fetchCount === 1,
+    `Expected 1 fetch for 2 concurrent getRaceResult calls, got ${fetchCount}`,
+  );
   console.log('PASS: race result in-flight dedup');
 }
 
@@ -178,7 +216,7 @@ function testClassifyJolpicaUrl() {
   assert(classifyJolpicaUrl(STANDINGS_URL) === 'seasonStandings', 'season standings URL class');
   assert(
     classifyJolpicaUrl(`${BASE}/2026/3/results.json?limit=1000`) === 'roundData',
-    'round data URL class'
+    'round data URL class',
   );
   console.log('PASS: classifyJolpicaUrl');
 }
@@ -204,40 +242,44 @@ function testIsResponseEmpty() {
   assert(!isResponseEmpty(qualiUrl, timedQuali), 'timed qualifying is not empty');
   assert(
     shouldRevalidateIncompleteQualifying(qualiUrl, orderOnlyQuali),
-    'order-only qualifying should be revalidated'
+    'order-only qualifying should be revalidated',
   );
   assert(
     !shouldRevalidateIncompleteQualifying(qualiUrl, timedQuali),
-    'timed qualifying should not be revalidated as incomplete'
+    'timed qualifying should not be revalidated as incomplete',
   );
-  assert(!hasQualifyingSessionTimes([{ position: '1' } as any]), 'hasQualifyingSessionTimes false without times');
   assert(
-    hasQualifyingSessionTimes([{ Q1: '1:44.361' }]),
-    'hasQualifyingSessionTimes true with Q1'
+    !hasQualifyingSessionTimes([{ position: '1' } as any]),
+    'hasQualifyingSessionTimes false without times',
   );
+  assert(hasQualifyingSessionTimes([{ Q1: '1:44.361' }]), 'hasQualifyingSessionTimes true with Q1');
 
   const roundStandingsUrl = `${BASE}/2026/10/driverStandings.json?limit=1000`;
   const mismatchedStandings = {
-    MRData: { StandingsTable: { StandingsLists: [{ round: '9', DriverStandings: [{ position: '1' }] }] } },
+    MRData: {
+      StandingsTable: { StandingsLists: [{ round: '9', DriverStandings: [{ position: '1' }] }] },
+    },
   };
   const matchingStandings = {
-    MRData: { StandingsTable: { StandingsLists: [{ round: '10', DriverStandings: [{ position: '1' }] }] } },
+    MRData: {
+      StandingsTable: { StandingsLists: [{ round: '10', DriverStandings: [{ position: '1' }] }] },
+    },
   };
   assert(
     isResponseEmpty(roundStandingsUrl, mismatchedStandings),
-    'prior-round standings under round 10 URL should be treated as empty'
+    'prior-round standings under round 10 URL should be treated as empty',
   );
   assert(
     !isResponseEmpty(roundStandingsUrl, matchingStandings),
-    'matching round standings should not be empty'
+    'matching round standings should not be empty',
   );
   assert(
     shouldRevalidateMismatchedRoundStandings(roundStandingsUrl, mismatchedStandings),
-    'mismatched round standings should be revalidated'
+    'mismatched round standings should be revalidated',
   );
   assert(
     !shouldRevalidateMismatchedRoundStandings(roundStandingsUrl, matchingStandings),
-    'matching round standings should not be revalidated as mismatched'
+    'matching round standings should not be revalidated as mismatched',
   );
 
   console.log('PASS: isResponseEmpty');
@@ -248,7 +290,7 @@ function testGetCacheTtl() {
   assert(getCacheTtl(SCHEDULE_URL, scheduleData) === 604_800, 'current-season schedule TTL 7 days');
   assertPermanent(
     getCacheTtl(PAST_SCHEDULE_URL, scheduleData, undefined, new Date('2026-06-01T00:00:00Z')),
-    'past-season schedule'
+    'past-season schedule',
   );
 
   const staleStandings = {
@@ -262,18 +304,21 @@ function testGetCacheTtl() {
 
   assert(
     getCacheTtl(STANDINGS_URL, staleStandings, ctx) === 1_200,
-    'stale season standings should use short TTL (not permanent)'
+    'stale season standings should use short TTL (not permanent)',
   );
   assert(getCacheTtl(STANDINGS_URL, freshStandings, ctx) === 86_400, 'fresh standings TTL 24h');
 
   // Without latestConcluded context, still avoid permanent cache for current-season standings.
   assert(
     getCacheTtl(STANDINGS_URL, freshStandings, createF1ApiContext()) === 1_200,
-    'current-season standings without latestConcluded should use short TTL'
+    'current-season standings without latestConcluded should use short TTL',
   );
 
   const constructorUrl = `${BASE}/2026/constructorStandings.json?limit=1000`;
-  assert(getCacheTtl(constructorUrl, freshStandings, ctx) === 86_400, 'fresh constructor standings TTL');
+  assert(
+    getCacheTtl(constructorUrl, freshStandings, ctx) === 86_400,
+    'fresh constructor standings TTL',
+  );
 
   const pastRoundUrl = `${BASE}/2026/3/results.json?limit=1000`;
   const roundResults = {
@@ -289,32 +334,33 @@ function testGetCacheTtl() {
   const timedQuali = {
     MRData: {
       RaceTable: {
-        Races: [{ QualifyingResults: [{ position: '1', Q1: '1:20.000', Q2: '1:19.500', Q3: '1:19.000' }] }],
+        Races: [
+          {
+            QualifyingResults: [{ position: '1', Q1: '1:20.000', Q2: '1:19.500', Q3: '1:19.000' }],
+          },
+        ],
       },
     },
   };
-  ctx.schedule = [{
-    round: '5',
-    date: '2026-07-10',
-    time: '12:00:00Z',
-    Qualifying: { date: '2026-07-09', time: '14:00:00Z' },
-  }];
+  ctx.schedule = [
+    {
+      round: '5',
+      date: '2026-07-10',
+      time: '12:00:00Z',
+      Qualifying: { date: '2026-07-09', time: '14:00:00Z' },
+    },
+  ];
   assert(
-    isRoundDataSessionComplete(
-      qualiUrl,
-      5,
-      ctx.schedule,
-      new Date('2026-07-09T16:00:00Z')
-    ),
-    'qualifying session should be complete after quali end'
+    isRoundDataSessionComplete(qualiUrl, 5, ctx.schedule, new Date('2026-07-09T16:00:00Z')),
+    'qualifying session should be complete after quali end',
   );
   assert(
     getCacheTtl(qualiUrl, orderOnlyQuali, ctx, new Date('2026-07-09T16:00:00Z')) === 1_200,
-    'order-only qualifying must not be permanently cached'
+    'order-only qualifying must not be permanently cached',
   );
   assertPermanent(
     getCacheTtl(qualiUrl, timedQuali, ctx, new Date('2026-07-09T16:00:00Z')),
-    'session-complete qualifying with times'
+    'session-complete qualifying with times',
   );
 
   console.log('PASS: getCacheTtl (schedule, standings, session-complete, past round)');
@@ -339,20 +385,29 @@ async function testKvHit() {
   fetchCount = 0;
   const kv = createMockKv();
   const cacheKey = `f1_api_cache:${SCHEDULE_URL}`;
-  kv.store.set(cacheKey, JSON.stringify({
-    MRData: {
-      RaceTable: {
-        Races: [{
-          season: '2026',
-          round: '1',
-          raceName: 'Cached GP',
-          Circuit: { circuitId: 'test', circuitName: 'Test', Location: { locality: 'X', country: 'Y' } },
-          date: '2020-01-01',
-          time: '12:00:00Z',
-        }],
+  kv.store.set(
+    cacheKey,
+    JSON.stringify({
+      MRData: {
+        RaceTable: {
+          Races: [
+            {
+              season: '2026',
+              round: '1',
+              raceName: 'Cached GP',
+              Circuit: {
+                circuitId: 'test',
+                circuitName: 'Test',
+                Location: { locality: 'X', country: 'Y' },
+              },
+              date: '2020-01-01',
+              time: '12:00:00Z',
+            },
+          ],
+        },
       },
-    },
-  }));
+    }),
+  );
 
   const ctx = createF1ApiContext(kv);
   const schedule = await getSchedule(2026, ctx);
@@ -369,7 +424,10 @@ async function testKvMissWrite() {
 
   const cacheKey = `f1_api_cache:${SCHEDULE_URL}`;
   assert(kv.store.has(cacheKey), 'Should write schedule to KV on miss');
-  assert(kv.putOptions.get(cacheKey)?.expirationTtl === 604_800, 'Current-season schedule KV TTL should be 7 days');
+  assert(
+    kv.putOptions.get(cacheKey)?.expirationTtl === 604_800,
+    'Current-season schedule KV TTL should be 7 days',
+  );
   console.log('PASS: KV cache miss write with TTL');
 }
 
@@ -397,11 +455,13 @@ async function testRateLimitSpacing() {
     `${BASE}/2026/3/results.json?limit=1000`,
   ];
 
-  await Promise.all(urls.map(url =>
-    import('../src/f1-api-cache').then(({ cachedJolpicaJson }) =>
-      cachedJolpicaJson(url, ctx, (data: any) => data)
-    )
-  ));
+  await Promise.all(
+    urls.map((url) =>
+      import('../src/f1-api-cache').then(({ cachedJolpicaJson }) =>
+        cachedJolpicaJson(url, ctx, (data: any) => data),
+      ),
+    ),
+  );
 
   assert(fetchCount === 3, `Expected 3 fetches, got ${fetchCount}`);
   for (let i = 1; i < fetchTimestamps.length; i++) {
@@ -437,11 +497,11 @@ async function testStandingsTtlOnFetch() {
 
   assert(
     kv.putOptions.get(`f1_api_cache:${staleUrl}`)?.expirationTtl === 1_200,
-    'Stale standings should get short KV TTL (not permanent)'
+    'Stale standings should get short KV TTL (not permanent)',
   );
   assert(
     kv.putOptions.get(`f1_api_cache:${freshUrl}`)?.expirationTtl === 86_400,
-    'Fresh standings should get 24h KV TTL'
+    'Fresh standings should get 24h KV TTL',
   );
   console.log('PASS: standings TTL on KV write (stale 20m, fresh 24h)');
 }
@@ -469,11 +529,11 @@ async function testStaleStandingsKvRevalidation() {
   assert(fetchCount === 1, `Expected refetch of stale standings, got ${fetchCount}`);
   assert(
     data?.MRData?.StandingsTable?.StandingsLists?.[0]?.round === '5',
-    'Should use freshly fetched standings after revalidation'
+    'Should use freshly fetched standings after revalidation',
   );
   assert(
     kv.putOptions.get(cacheKey)?.expirationTtl === 86_400,
-    'Revalidated fresh standings should be written with 24h TTL'
+    'Revalidated fresh standings should be written with 24h TTL',
   );
   console.log('PASS: stale season standings KV revalidation');
 }
@@ -482,12 +542,15 @@ async function testActiveScheduleNotOverwrittenByOtherYears() {
   fetchCount = 0;
   const ctx = createF1ApiContext();
   const schedule2026 = await getSchedule(2026, ctx);
-  const british = schedule2026.find(r => r.round === '9');
+  const british = schedule2026.find((r) => r.round === '9');
   assert(british?.raceName === 'British Grand Prix', '2026 round 9 should be British GP');
 
   await getSchedule(2025, ctx);
-  const activeRound9 = ctx.schedule?.find(r => r.round === '9');
-  assert(activeRound9?.raceName === 'British Grand Prix', 'ctx.schedule round 9 should stay British after 2025 fetch');
+  const activeRound9 = ctx.schedule?.find((r) => r.round === '9');
+  assert(
+    activeRound9?.raceName === 'British Grand Prix',
+    'ctx.schedule round 9 should stay British after 2025 fetch',
+  );
   console.log('PASS: active season schedule not overwritten by other-year fetch');
 }
 
@@ -501,22 +564,27 @@ async function testDriversFallbackUsesSeasonNotRoundWalk() {
       return new Response('throttled', { status: 429 });
     }
     if (url.includes('/2026/drivers.json') && !url.match(/\/2026\/\d+\//)) {
-      return new Response(JSON.stringify({
-        MRData: {
-          DriverTable: {
-            Drivers: [{
-              driverId: 'norris',
-              permanentNumber: '4',
-              code: 'NOR',
-              url: '',
-              givenName: 'Lando',
-              familyName: 'Norris',
-              dateOfBirth: '',
-              nationality: 'British',
-            }],
+      return new Response(
+        JSON.stringify({
+          MRData: {
+            DriverTable: {
+              Drivers: [
+                {
+                  driverId: 'norris',
+                  permanentNumber: '4',
+                  code: 'NOR',
+                  url: '',
+                  givenName: 'Lando',
+                  familyName: 'Norris',
+                  dateOfBirth: '',
+                  nationality: 'British',
+                },
+              ],
+            },
           },
-        },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
     }
     // Any prior-round walk would hit these — fail the test if we see them.
     if (url.match(/\/2026\/[1-9]\/drivers\.json/)) {
@@ -529,14 +597,17 @@ async function testDriversFallbackUsesSeasonNotRoundWalk() {
     const ctx = createF1ApiContext();
     ctx.testBackoffMs = 1;
     const drivers = await getDriversForRaceWithFallback(2026, 10, ctx);
-    assert(drivers.length === 1 && drivers[0].driverId === 'norris', 'Should recover via season drivers');
     assert(
-      !urls.some(u => /\/2026\/(?:9|8|7|6)\/drivers\.json/.test(u)),
-      'Must not walk prior rounds on 429'
+      drivers.length === 1 && drivers[0].driverId === 'norris',
+      'Should recover via season drivers',
     );
     assert(
-      urls.some(u => u.includes('/2026/drivers.json') && !u.match(/\/2026\/\d+\//)),
-      'Should use season /drivers.json bulk endpoint'
+      !urls.some((u) => /\/2026\/(?:9|8|7|6)\/drivers\.json/.test(u)),
+      'Must not walk prior rounds on 429',
+    );
+    assert(
+      urls.some((u) => u.includes('/2026/drivers.json') && !u.match(/\/2026\/\d+\//)),
+      'Should use season /drivers.json bulk endpoint',
     );
     console.log('PASS: drivers fallback uses season bulk endpoint (no round walk)');
   } finally {
@@ -557,16 +628,40 @@ async function testConstructorResolutionNeverFansOut() {
 
   try {
     const ids = [
-      'norris', 'piastri', 'leclerc', 'hamilton', 'russell', 'antonelli',
-      'max_verstappen', 'hadjar', 'gasly', 'colapinto', 'sainz', 'albon',
-      'lawson', 'arvid_lindblad', 'stroll', 'alonso', 'hulkenberg', 'bortoleto',
-      'ocon', 'bearman', 'bottas', 'perez',
+      'norris',
+      'piastri',
+      'leclerc',
+      'hamilton',
+      'russell',
+      'antonelli',
+      'max_verstappen',
+      'hadjar',
+      'gasly',
+      'colapinto',
+      'sainz',
+      'albon',
+      'lawson',
+      'arvid_lindblad',
+      'stroll',
+      'alonso',
+      'hulkenberg',
+      'bortoleto',
+      'ocon',
+      'bearman',
+      'bottas',
+      'perez',
     ];
-    await Promise.all(ids.map(id => getDriverConstructor(2026, id)));
-    assert(constructorFanOut === 0, `Expected 0 per-driver constructors.json calls, got ${constructorFanOut}`);
+    await Promise.all(ids.map((id) => getDriverConstructor(2026, id)));
+    assert(
+      constructorFanOut === 0,
+      `Expected 0 per-driver constructors.json calls, got ${constructorFanOut}`,
+    );
 
     const norris = await getDriverConstructor(2026, 'norris');
-    assert(norris?.constructorId === 'mclaren', `Roster should map norris→mclaren, got ${norris?.constructorId}`);
+    assert(
+      norris?.constructorId === 'mclaren',
+      `Roster should map norris→mclaren, got ${norris?.constructorId}`,
+    );
     console.log('PASS: constructor resolution uses roster (0 per-driver Jolpica calls)');
   } finally {
     globalThis.fetch = prev;
@@ -580,55 +675,88 @@ async function testFetchRoundDerivesDriversFromStandings() {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     urls.push(url);
     if (url.includes('/driverStandings.json')) {
-      return new Response(JSON.stringify({
-        MRData: {
-          StandingsTable: {
-            StandingsLists: [{
-              round: '10',
-              DriverStandings: [{
-                position: '1',
-                positionText: '1',
-                points: '200',
-                wins: '3',
-                Driver: {
-                  driverId: 'norris',
-                  permanentNumber: '4',
-                  code: 'NOR',
-                  url: '',
-                  givenName: 'Lando',
-                  familyName: 'Norris',
-                  dateOfBirth: '',
-                  nationality: 'British',
+      return new Response(
+        JSON.stringify({
+          MRData: {
+            StandingsTable: {
+              StandingsLists: [
+                {
+                  round: '10',
+                  DriverStandings: [
+                    {
+                      position: '1',
+                      positionText: '1',
+                      points: '200',
+                      wins: '3',
+                      Driver: {
+                        driverId: 'norris',
+                        permanentNumber: '4',
+                        code: 'NOR',
+                        url: '',
+                        givenName: 'Lando',
+                        familyName: 'Norris',
+                        dateOfBirth: '',
+                        nationality: 'British',
+                      },
+                      Constructors: [
+                        {
+                          constructorId: 'mclaren',
+                          url: '',
+                          name: 'McLaren',
+                          nationality: 'British',
+                        },
+                      ],
+                    },
+                  ],
                 },
-                Constructors: [{ constructorId: 'mclaren', url: '', name: 'McLaren', nationality: 'British' }],
-              }],
-            }],
+              ],
+            },
           },
-        },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
     }
     if (url.includes('/constructorStandings.json')) {
-      return new Response(JSON.stringify({
-        MRData: {
-          StandingsTable: {
-            StandingsLists: [{
-              round: '10',
-              ConstructorStandings: [{
-                position: '1',
-                positionText: '1',
-                points: '400',
-                wins: '5',
-                Constructor: { constructorId: 'mclaren', url: '', name: 'McLaren', nationality: 'British' },
-              }],
-            }],
+      return new Response(
+        JSON.stringify({
+          MRData: {
+            StandingsTable: {
+              StandingsLists: [
+                {
+                  round: '10',
+                  ConstructorStandings: [
+                    {
+                      position: '1',
+                      positionText: '1',
+                      points: '400',
+                      wins: '5',
+                      Constructor: {
+                        constructorId: 'mclaren',
+                        url: '',
+                        name: 'McLaren',
+                        nationality: 'British',
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
           },
-        },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
     }
-    if (url.includes('/results.json') || url.includes('/qualifying.json') || url.includes('/sprint.json')) {
-      return new Response(JSON.stringify({
-        MRData: { RaceTable: { Races: [] } },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (
+      url.includes('/results.json') ||
+      url.includes('/qualifying.json') ||
+      url.includes('/sprint.json')
+    ) {
+      return new Response(
+        JSON.stringify({
+          MRData: { RaceTable: { Races: [] } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
     }
     if (url.includes('/drivers.json')) {
       throw new Error(`Unexpected drivers.json fetch when standings available: ${url}`);
@@ -638,25 +766,30 @@ async function testFetchRoundDerivesDriversFromStandings() {
 
   try {
     const fromBulk = driversFromBulkPayloads({
-      standings: [{
-        position: '1',
-        positionText: '1',
-        points: '1',
-        wins: '0',
-        Driver: {
-          driverId: 'norris',
-          permanentNumber: '4',
-          code: 'NOR',
-          url: '',
-          givenName: 'Lando',
-          familyName: 'Norris',
-          dateOfBirth: '',
-          nationality: 'British',
+      standings: [
+        {
+          position: '1',
+          positionText: '1',
+          points: '1',
+          wins: '0',
+          Driver: {
+            driverId: 'norris',
+            permanentNumber: '4',
+            code: 'NOR',
+            url: '',
+            givenName: 'Lando',
+            familyName: 'Norris',
+            dateOfBirth: '',
+            nationality: 'British',
+          },
+          Constructors: [],
         },
-        Constructors: [],
-      }],
+      ],
     });
-    assert(fromBulk.length === 1 && fromBulk[0].driverId === 'norris', 'driversFromBulkPayloads should extract standings drivers');
+    assert(
+      fromBulk.length === 1 && fromBulk[0].driverId === 'norris',
+      'driversFromBulkPayloads should extract standings drivers',
+    );
 
     const ctx = createF1ApiContext();
     const roundData = await fetchRoundJolpicaData(
@@ -671,12 +804,12 @@ async function testFetchRoundDerivesDriversFromStandings() {
         hasSprint: false,
         needSprintQuali: false,
       },
-      ctx
+      ctx,
     );
     assert(roundData.drivers.length === 1, 'fetchRound should derive drivers from standings');
     assert(
-      !urls.some(u => u.includes('/drivers.json')),
-      'fetchRound must not call drivers.json when standings already provide drivers'
+      !urls.some((u) => u.includes('/drivers.json')),
+      'fetchRound must not call drivers.json when standings already provide drivers',
     );
     console.log('PASS: fetchRound derives drivers from standings (skips drivers.json)');
   } finally {
@@ -721,20 +854,46 @@ function testNormalizeScheduleRaces() {
   ];
 
   const normalized2026 = normalizeScheduleRaces(races, 2026);
-  assert(normalized2026[0].raceName === 'Bahrain Grand Prix', 'Bahrain GP in Malaysia should normalize to Bahrain Grand Prix in 2026');
-  assert(normalized2026[1].raceName === 'Barcelona-Catalunya Grand Prix', 'Barcelona GP should normalize to Barcelona-Catalunya Grand Prix in 2026');
-  assert(normalized2026[2].raceName === 'São Paulo Grand Prix', 'Brazilian GP should normalize to São Paulo Grand Prix in >=2021');
-  assert(normalized2026[3].raceName === 'São Paulo Grand Prix', '2026 Brazilian GP should normalize to São Paulo Grand Prix');
-  assert(normalized2026[4].raceName === 'São Paulo Grand Prix', '2026 unaccented Sao Paulo GP should normalize to São Paulo Grand Prix');
-  assert(normalized2026[7].raceName === 'Australian Grand Prix', 'Australian GP should remain unchanged');
+  assert(
+    normalized2026[0].raceName === 'Bahrain Grand Prix',
+    'Bahrain GP in Malaysia should normalize to Bahrain Grand Prix in 2026',
+  );
+  assert(
+    normalized2026[1].raceName === 'Barcelona-Catalunya Grand Prix',
+    'Barcelona GP should normalize to Barcelona-Catalunya Grand Prix in 2026',
+  );
+  assert(
+    normalized2026[2].raceName === 'São Paulo Grand Prix',
+    'Brazilian GP should normalize to São Paulo Grand Prix in >=2021',
+  );
+  assert(
+    normalized2026[3].raceName === 'São Paulo Grand Prix',
+    '2026 Brazilian GP should normalize to São Paulo Grand Prix',
+  );
+  assert(
+    normalized2026[4].raceName === 'São Paulo Grand Prix',
+    '2026 unaccented Sao Paulo GP should normalize to São Paulo Grand Prix',
+  );
+  assert(
+    normalized2026[7].raceName === 'Australian Grand Prix',
+    'Australian GP should remain unchanged',
+  );
 
   const normalized2020 = normalizeScheduleRaces(races, 2020);
-  assert(normalized2020[5].raceName === 'Brazilian Grand Prix', 'Brazilian GP should remain Brazilian Grand Prix prior to 2021');
+  assert(
+    normalized2020[5].raceName === 'Brazilian Grand Prix',
+    'Brazilian GP should remain Brazilian Grand Prix prior to 2021',
+  );
 
   const normalized2025 = normalizeScheduleRaces(races, 2025);
-  assert(normalized2025[0].raceName === 'Bahrain Grand Prix in Malaysia', 'Bahrain GP in Malaysia should only override in 2026');
+  assert(
+    normalized2025[0].raceName === 'Bahrain Grand Prix in Malaysia',
+    'Bahrain GP in Malaysia should only override in 2026',
+  );
 
-  console.log('PASS: normalizeScheduleRaces (Bahrain GP override, Barcelona GP override, São Paulo GP rename)');
+  console.log(
+    'PASS: normalizeScheduleRaces (Bahrain GP override, Barcelona GP override, São Paulo GP rename)',
+  );
 }
 
 async function main() {
@@ -760,7 +919,7 @@ async function main() {
   console.log('All Jolpica cache verification tests passed.');
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error('FAIL:', err.message);
   process.exit(1);
 });

@@ -37,13 +37,14 @@ type FetchCall = { url: string; init?: RequestInit };
 
 async function withMockFetch<T>(
   handler: (call: FetchCall, callIndex: number) => Promise<Response> | Response,
-  fn: () => Promise<T>
+  fn: () => Promise<T>,
 ): Promise<{ result: T; calls: FetchCall[] }> {
   const calls: FetchCall[] = [];
   const original = globalThis.fetch;
   let callIndex = 0;
   (globalThis as any).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const call = { url, init };
     calls.push(call);
     const response = await handler(call, callIndex++);
@@ -72,22 +73,24 @@ async function testRetryThenDefer(): Promise<void> {
   const summary = 'Automated update of GP page sections: Q1 Report, Q2 Report, Q3 Report';
 
   const started = Date.now();
-  const { result, calls } = await withMockFetch(async () => {
-    return new Response('<html>503 Backend fetch failed</html>', { status: 503 });
-  }, async () =>
-    editPageWithRetry(
-      'f1.fandom.com',
-      { cookies: 'a=b', csrfToken: 'TOKEN', kvState: kv },
-      title,
-      text,
-      summary,
-      undefined,
-      {
-        persistOnFailure: true,
-        retryDelayMs: 20,
-        meta: { gpRound: 11, gpSections: ['q1_report', 'q2_report', 'q3_report'] },
-      }
-    )
+  const { result, calls } = await withMockFetch(
+    async () => {
+      return new Response('<html>503 Backend fetch failed</html>', { status: 503 });
+    },
+    async () =>
+      editPageWithRetry(
+        'f1.fandom.com',
+        { cookies: 'a=b', csrfToken: 'TOKEN', kvState: kv },
+        title,
+        text,
+        summary,
+        undefined,
+        {
+          persistOnFailure: true,
+          retryDelayMs: 20,
+          meta: { gpRound: 11, gpSections: ['q1_report', 'q2_report', 'q3_report'] },
+        },
+      ),
   );
   const elapsed = Date.now() - started;
 
@@ -103,9 +106,12 @@ async function testRetryThenDefer(): Promise<void> {
   assert(pending!.gpRound === 11, 'Pending edit must keep gpRound');
   assert(
     (await listPendingWikiEditTitles(kv)).includes(title),
-    'Pending index should include title'
+    'Pending index should include title',
   );
-  assert((await getEditFailureCount(kv, title)) === 0, 'Failure counter should clear after deferral');
+  assert(
+    (await getEditFailureCount(kv, title)) === 0,
+    'Failure counter should clear after deferral',
+  );
 
   await endKvInvocation(kv);
 }
@@ -116,27 +122,32 @@ async function testRetryThenSuccess(): Promise<void> {
   await recordEditFailure(kv, 'Temp Page');
 
   let attempt = 0;
-  const { result, calls } = await withMockFetch(async () => {
-    attempt++;
-    if (attempt === 1) {
-      return new Response('fail', { status: 503 });
-    }
-    return jsonResponse({ edit: { result: 'Success' } });
-  }, async () =>
-    editPageWithRetry(
-      'f1.fandom.com',
-      { cookies: 'a=b', csrfToken: 'TOKEN', kvState: kv },
-      '2026 Dutch Grand Prix',
-      'page text',
-      'summary',
-      undefined,
-      { persistOnFailure: true, retryDelayMs: 5 }
-    )
+  const { result, calls } = await withMockFetch(
+    async () => {
+      attempt++;
+      if (attempt === 1) {
+        return new Response('fail', { status: 503 });
+      }
+      return jsonResponse({ edit: { result: 'Success' } });
+    },
+    async () =>
+      editPageWithRetry(
+        'f1.fandom.com',
+        { cookies: 'a=b', csrfToken: 'TOKEN', kvState: kv },
+        '2026 Dutch Grand Prix',
+        'page text',
+        'summary',
+        undefined,
+        { persistOnFailure: true, retryDelayMs: 5 },
+      ),
   );
 
   assert(result === 'published', 'Second attempt should publish');
   assert(calls.length === 2, 'Should call edit twice');
-  assert(!(await loadPendingWikiEdit(kv, '2026 Dutch Grand Prix')), 'Should not leave a pending edit');
+  assert(
+    !(await loadPendingWikiEdit(kv, '2026 Dutch Grand Prix')),
+    'Should not leave a pending edit',
+  );
   await clearEditFailures(kv, 'Temp Page');
   await endKvInvocation(kv);
 }

@@ -69,11 +69,11 @@ export function computeNextLatestDataValues(
   current: LatestDataValues | null,
   year: number,
   round: number,
-  raceName: string
+  raceName: string,
 ): LatestDataValues {
   if (!current) {
     throw new Error(
-      'Cannot compute gpnumber without an existing Template:Latest_Data baseline (number/gp/gpnumber).'
+      'Cannot compute gpnumber without an existing Template:Latest_Data baseline (number/gp/gpnumber).',
     );
   }
   const gp = `[[${year} ${raceName}]]`;
@@ -87,9 +87,7 @@ export function computeNextLatestDataValues(
 function latestDataMatches(current: LatestDataValues | null, next: LatestDataValues): boolean {
   if (!current) return false;
   return (
-    current.number === next.number &&
-    current.gp === next.gp &&
-    current.gpnumber === next.gpnumber
+    current.number === next.number && current.gp === next.gp && current.gpnumber === next.gpnumber
   );
 }
 
@@ -100,7 +98,12 @@ interface NextLatestDataInput {
   raceName: string;
 }
 
-async function resolveNextLatestData({ current, year, latestRound, raceName }: NextLatestDataInput): Promise<LatestDataValues | null> {
+async function resolveNextLatestData({
+  current,
+  year,
+  latestRound,
+  raceName,
+}: NextLatestDataInput): Promise<LatestDataValues | null> {
   try {
     return computeNextLatestDataValues(current, year, latestRound, raceName);
   } catch (e: any) {
@@ -116,12 +119,17 @@ interface RoundResultsCheckInput {
   apiCtx?: F1ApiContext;
 }
 
-async function hasPublishedRoundResults({ year, latestRound, raceName, apiCtx }: RoundResultsCheckInput): Promise<boolean> {
+async function hasPublishedRoundResults({
+  year,
+  latestRound,
+  raceName,
+  apiCtx,
+}: RoundResultsCheckInput): Promise<boolean> {
   try {
     const gpResults = await getRaceResult(year, latestRound, false, apiCtx);
     if (gpResults.length > 0) return true;
     console.log(
-      `Round ${latestRound} (${raceName}) has concluded by time but race results are not published yet. Skipping Latest_Data sync.`
+      `Round ${latestRound} (${raceName}) has concluded by time but race results are not published yet. Skipping Latest_Data sync.`,
     );
     return false;
   } catch (e: any) {
@@ -133,15 +141,23 @@ async function hasPublishedRoundResults({ year, latestRound, raceName, apiCtx }:
 async function findPendingLatestDataRace(
   env: any,
   schedule: ScheduleRace[],
-  apiCtx?: F1ApiContext
+  apiCtx?: F1ApiContext,
 ): Promise<{ round: number; race: ScheduleRace; kvKey: string } | null> {
   const round = apiCtx?.latestConcludedRound ?? getLatestConcludedRound(schedule);
   if (round <= 0) return null;
   const kvKey = latestDataKey(round);
   if (await isKvSynced(env.F1_WIKI_STATE, kvKey)) return null;
-  const race = schedule.find(r => parseInt(r.round, 10) === round);
+  const race = schedule.find((r) => parseInt(r.round, 10) === round);
   if (!race) return null;
-  if (!(await hasPublishedRoundResults({ year: ACTIVE_SEASON, latestRound: round, raceName: race.raceName, apiCtx }))) return null;
+  if (
+    !(await hasPublishedRoundResults({
+      year: ACTIVE_SEASON,
+      latestRound: round,
+      raceName: race.raceName,
+      apiCtx,
+    }))
+  )
+    return null;
   return { round, race, kvKey };
 }
 
@@ -149,7 +165,7 @@ function isLatestDataAlreadySynced(
   pageInfo: { exists: boolean; content: string },
   expected: string,
   current: LatestDataValues | null,
-  next: LatestDataValues
+  next: LatestDataValues,
 ): boolean {
   if (pageInfo.exists && pageInfo.content.trim() === expected.trim()) return true;
   return latestDataMatches(current, next);
@@ -162,7 +178,7 @@ export async function syncLatestDataTemplate(
   env: any,
   getSession: () => Promise<any>,
   schedule: ScheduleRace[],
-  apiCtx?: F1ApiContext
+  apiCtx?: F1ApiContext,
 ): Promise<void> {
   const domain = env.DEFAULT_WIKI_DOMAIN || 'f1.fandom.com';
   const pageTitle = 'Template:Latest_Data';
@@ -170,15 +186,27 @@ export async function syncLatestDataTemplate(
   if (!target) return;
 
   const pageInfo = await getPageContent(
-    domain, pageTitle, undefined, env.WIKI_API_ENDPOINT, env.PROXY_SECRET, env.F1_WIKI_STATE
+    domain,
+    pageTitle,
+    undefined,
+    env.WIKI_API_ENDPOINT,
+    env.PROXY_SECRET,
+    env.F1_WIKI_STATE,
   );
   const current = pageInfo.exists ? parseLatestDataTemplate(pageInfo.content) : null;
   if (pageInfo.exists && !current) {
-    console.error(`Could not parse ${pageTitle} contents. Skipping edit to avoid corrupting the page.`);
+    console.error(
+      `Could not parse ${pageTitle} contents. Skipping edit to avoid corrupting the page.`,
+    );
     return;
   }
 
-  const next = await resolveNextLatestData({ current, year: ACTIVE_SEASON, latestRound: target.round, raceName: target.race.raceName });
+  const next = await resolveNextLatestData({
+    current,
+    year: ACTIVE_SEASON,
+    latestRound: target.round,
+    raceName: target.race.raceName,
+  });
   if (!next) return;
 
   const expected = generateLatestDataWikitext(next);
@@ -225,23 +253,24 @@ function buildEventInfoFromRace(race: ScheduleRace): EventInfo {
   };
 }
 
-function selectNewsEvents(events: EventInfo[], now: Date): {
+function selectNewsEvents(
+  events: EventInfo[],
+  now: Date,
+): {
   previousEvent: EventInfo | null;
   latestEvent: EventInfo | null;
   nextEvent: EventInfo | null;
   isLatestOngoing: boolean;
 } {
-  const pastEvents = events.filter(e => e.endTime < now);
-  const ongoingEvents = events.filter(e => e.startTime <= now && now <= e.endTime);
-  const futureEvents = events.filter(e => now < e.startTime);
+  const pastEvents = events.filter((e) => e.endTime < now);
+  const ongoingEvents = events.filter((e) => e.startTime <= now && now <= e.endTime);
+  const futureEvents = events.filter((e) => now < e.startTime);
   const isLatestOngoing = ongoingEvents.length > 0;
   return {
     previousEvent: isLatestOngoing
-      ? (pastEvents[pastEvents.length - 1] || null)
-      : (pastEvents[pastEvents.length - 2] || null),
-    latestEvent: isLatestOngoing
-      ? ongoingEvents[0]
-      : (pastEvents[pastEvents.length - 1] || null),
+      ? pastEvents[pastEvents.length - 1] || null
+      : pastEvents[pastEvents.length - 2] || null,
+    latestEvent: isLatestOngoing ? ongoingEvents[0] : pastEvents[pastEvents.length - 1] || null,
     nextEvent: futureEvents[0] || null,
     isLatestOngoing,
   };
@@ -252,9 +281,12 @@ interface AdjacentSchedulesInput {
   apiCtx?: F1ApiContext;
 }
 
-async function fetchAdjacentSchedules({ seasonYear, apiCtx }: AdjacentSchedulesInput): Promise<ScheduleRace[]> {
+async function fetchAdjacentSchedules({
+  seasonYear,
+  apiCtx,
+}: AdjacentSchedulesInput): Promise<ScheduleRace[]> {
   const fetchSafe = (yr: number) =>
-    getSchedule(yr, apiCtx).catch(error => {
+    getSchedule(yr, apiCtx).catch((error) => {
       console.warn(`Failed to load ${yr} schedule (non-fatal):`, error);
       return [] as ScheduleRace[];
     });
@@ -272,14 +304,19 @@ interface StaleLatestEventInput {
   now: Date;
 }
 
-function isStaleLatestEvent({ events, latestEvent, seasonYear, now }: StaleLatestEventInput): boolean {
-  const hasConcluded = events.some(e => String(e.year) === String(seasonYear) && e.endTime < now);
+function isStaleLatestEvent({
+  events,
+  latestEvent,
+  seasonYear,
+  now,
+}: StaleLatestEventInput): boolean {
+  const hasConcluded = events.some((e) => String(e.year) === String(seasonYear) && e.endTime < now);
   return Boolean(hasConcluded && latestEvent && Number(latestEvent.year) < seasonYear);
 }
 
 async function buildNewsEventsWikitext(
   currentSchedule: ScheduleRace[],
-  apiCtx?: F1ApiContext
+  apiCtx?: F1ApiContext,
 ): Promise<string | null> {
   const adjacent = await fetchAdjacentSchedules({ seasonYear: ACTIVE_SEASON, apiCtx });
   const events = [...adjacent, ...currentSchedule]
@@ -289,7 +326,7 @@ async function buildNewsEventsWikitext(
   const { previousEvent, latestEvent, nextEvent, isLatestOngoing } = selectNewsEvents(events, now);
   if (isStaleLatestEvent({ events, latestEvent, seasonYear: ACTIVE_SEASON, now })) {
     console.error(
-      `Sanity check failed: ${ACTIVE_SEASON} has concluded races but latest event resolved to ${latestEvent?.year} ${latestEvent?.fullName}. Skipping edit.`
+      `Sanity check failed: ${ACTIVE_SEASON} has concluded races but latest event resolved to ${latestEvent?.year} ${latestEvent?.fullName}. Skipping edit.`,
     );
     return null;
   }
@@ -300,7 +337,7 @@ export async function syncLatestNewsEvents(
   env: any,
   getSession: () => Promise<any>,
   currentSchedule: ScheduleRace[],
-  apiCtx?: F1ApiContext
+  apiCtx?: F1ApiContext,
 ): Promise<void> {
   if (!currentSchedule?.length) return;
   const domain = env.DEFAULT_WIKI_DOMAIN || 'f1.fandom.com';
@@ -309,14 +346,26 @@ export async function syncLatestNewsEvents(
     if (!wikitext) return;
     const pageTitle = 'Template:Latest_F1_News/Events';
     const pageInfo = await getPageContent(
-      domain, pageTitle, undefined, env.WIKI_API_ENDPOINT, env.PROXY_SECRET, env.F1_WIKI_STATE
+      domain,
+      pageTitle,
+      undefined,
+      env.WIKI_API_ENDPOINT,
+      env.PROXY_SECRET,
+      env.F1_WIKI_STATE,
     );
     if (pageInfo.exists && pageInfo.content.trim() === wikitext.trim()) {
       await markKvSynced(env.F1_WIKI_STATE, latestNewsEventsKey());
       return;
     }
     const session = await getSession();
-    await editPage(domain, session, pageTitle, wikitext, 'Automated update of previous, latest, and next events', env.WIKI_API_ENDPOINT);
+    await editPage(
+      domain,
+      session,
+      pageTitle,
+      wikitext,
+      'Automated update of previous, latest, and next events',
+      env.WIKI_API_ENDPOINT,
+    );
     await markKvSynced(env.F1_WIKI_STATE, latestNewsEventsKey());
   } catch (e: any) {
     console.error('Failed to sync latest news events:', e.message);

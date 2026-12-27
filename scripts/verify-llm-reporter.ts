@@ -15,7 +15,10 @@ assert(!stripped.includes('<'), 'No angle brackets should remain');
 assert(!stripped.includes('script'), 'Script tag content should be removed or neutralized');
 
 const normalHtml = '<strong>Fastest lap</strong> set by <a href="#">driver</a>';
-assert(stripHtmlTags(normalHtml) === 'Fastest lap set by driver', 'Normal HTML stripped to plain text');
+assert(
+  stripHtmlTags(normalHtml) === 'Fastest lap set by driver',
+  'Normal HTML stripped to plain text',
+);
 
 const multiPass = '<span><em>nested</em></span>';
 assert(stripHtmlTags(multiPass) === 'nested', 'Nested tags fully removed');
@@ -74,8 +77,14 @@ const sprintQualiContext = generatePromptContext({
   ],
 });
 
-assert(sprintQualiContext.includes('### Sprint Qualifying Results:'), 'Prompt context includes Sprint Qualifying section');
-assert(sprintQualiContext.includes('Max Verstappen'), 'Prompt context includes sprint quali pole sitter');
+assert(
+  sprintQualiContext.includes('### Sprint Qualifying Results:'),
+  'Prompt context includes Sprint Qualifying section',
+);
+assert(
+  sprintQualiContext.includes('Max Verstappen'),
+  'Prompt context includes sprint quali pole sitter',
+);
 assert(sprintQualiContext.includes('SQ3: 1:22.789'), 'Prompt context includes SQ3 segment time');
 
 console.log('verify-llm-reporter: all assertions passed');

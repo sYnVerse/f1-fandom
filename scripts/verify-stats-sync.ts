@@ -21,21 +21,17 @@ const cumulativeStats = {
   max_verstappen: { HatTricks: 0 },
 } as any;
 
-const prepared = prepareStatsTemplateUpdate(
-  'HatTricks',
-  monacoHatTricks,
-  cumulativeStats,
-  { year: 2026, raceName: 'Austrian Grand Prix', winnerCode: 'RUS' }
-);
+const prepared = prepareStatsTemplateUpdate('HatTricks', monacoHatTricks, cumulativeStats, {
+  year: 2026,
+  raceName: 'Austrian Grand Prix',
+  winnerCode: 'RUS',
+});
 
 assert(prepared.changed, 'Correction line update should count as a required change');
 assert(
   prepared.wikitext.includes('{{F1 GP|2026|Austrian}}'),
-  'Expected Austrian GP correction text'
+  'Expected Austrian GP correction text',
 );
-assert(
-  prepared.wikitext.includes('(RUS)'),
-  'Expected winner code in correction text'
-);
+assert(prepared.wikitext.includes('(RUS)'), 'Expected winner code in correction text');
 
 console.log('verify-stats-sync: all assertions passed');

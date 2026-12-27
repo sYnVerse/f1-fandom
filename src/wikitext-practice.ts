@@ -1,9 +1,4 @@
-import {
-  Driver,
-  PracticeSessionData,
-  QualifyingResult,
-  driverNameHasGluedTla,
-} from './f1-api';
+import { Driver, PracticeSessionData, QualifyingResult, driverNameHasGluedTla } from './f1-api';
 import {
   buildDriverNameLookup,
   FiaDriverRow,
@@ -50,17 +45,19 @@ interface PracticeNameLookupArgs {
   pdfLookup: Map<string, FiaDriverRow> | null;
 }
 
-function findPdfRowForPracticeName({ name, pdfLookup }: PracticeNameLookupArgs): FiaDriverRow | undefined {
+function findPdfRowForPracticeName({
+  name,
+  pdfLookup,
+}: PracticeNameLookupArgs): FiaDriverRow | undefined {
   if (!pdfLookup) return undefined;
   return (
-    pdfLookup.get(name.toLowerCase()) ??
-    pdfLookup.get(name.toLowerCase().replace(/[\s'-]/g, ''))
+    pdfLookup.get(name.toLowerCase()) ?? pdfLookup.get(name.toLowerCase().replace(/[\s'-]/g, ''))
   );
 }
 
 function applyPdfRowToPracticeDriver(
   next: PracticeSessionData,
-  pdfRow: FiaDriverRow | undefined
+  pdfRow: FiaDriverRow | undefined,
 ): PracticeSessionData {
   if (!pdfRow) return next;
   return { ...next, number: pdfRow.number || next.number, teamName: pdfRow.team || next.teamName };
@@ -68,27 +65,31 @@ function applyPdfRowToPracticeDriver(
 
 function applyCachedToPracticeDriver(
   data: PracticeSessionData,
-  cached: TestDriverEntry | undefined
+  cached: TestDriverEntry | undefined,
 ): PracticeSessionData {
   const number = cached?.number || data.number;
-  const teamName = cached?.constructorId && !teamNameToConstructorId(data.teamName)
-    ? cached.constructorId.replace(/_/g, ' ')
-    : data.teamName;
+  const teamName =
+    cached?.constructorId && !teamNameToConstructorId(data.teamName)
+      ? cached.constructorId.replace(/_/g, ' ')
+      : data.teamName;
   return { ...data, number, teamName };
 }
 
 function enrichPracticeTestDriver(
   data: PracticeSessionData,
   cachedTestDrivers: TestDriverEntry[] | null,
-  pdfLookup: Map<string, FiaDriverRow> | null
+  pdfLookup: Map<string, FiaDriverRow> | null,
 ): PracticeSessionData {
   const cached = lookupTestDriverEntry(data.driverName, cachedTestDrivers);
   const withCache = applyCachedToPracticeDriver(data, cached);
-  return applyPdfRowToPracticeDriver(withCache, findPdfRowForPracticeName({ name: data.driverName, pdfLookup }));
+  return applyPdfRowToPracticeDriver(
+    withCache,
+    findPdfRowForPracticeName({ name: data.driverName, pdfLookup }),
+  );
 }
 
 function firstKnownFlag(candidates: string[]): string | null {
-  return candidates.find(flag => flag && flag !== '{{FIA}}') ?? null;
+  return candidates.find((flag) => flag && flag !== '{{FIA}}') ?? null;
 }
 
 interface PracticeTestDriverFlagArgs {
@@ -97,7 +98,11 @@ interface PracticeTestDriverFlagArgs {
   pdfRow?: FiaDriverRow;
 }
 
-function resolvePracticeTestDriverFlag({ name, cachedTestDrivers, pdfRow }: PracticeTestDriverFlagArgs): string {
+function resolvePracticeTestDriverFlag({
+  name,
+  cachedTestDrivers,
+  pdfRow,
+}: PracticeTestDriverFlagArgs): string {
   const cached = lookupTestDriverEntry(name, cachedTestDrivers);
   const nationality = lookupTestDriverNationality(name);
   const known = firstKnownFlag([
@@ -116,7 +121,7 @@ function isValidTestDriverRow(enriched: PracticeSessionData): boolean {
 
 function collectTestDriversFromSession(
   sessionData: Record<string, PracticeSessionData> | null,
-  ctx: Pick<PracticeRenderContext, 'cachedTestDrivers' | 'pdfLookup' | 'raceDriverKeys'>
+  ctx: Pick<PracticeRenderContext, 'cachedTestDrivers' | 'pdfLookup' | 'raceDriverKeys'>,
 ): PracticeSessionData[] {
   if (!sessionData) return [];
   const seen = new Set<string>();
@@ -135,7 +140,7 @@ function collectTestDriversFromSession(
 
 function dedupeTestDriverRows(rows: PracticeSessionData[]): PracticeSessionData[] {
   const seen = new Set<string>();
-  return rows.filter(td => {
+  return rows.filter((td) => {
     const key = td.driverName.toLowerCase().replace(/[\s'-]/g, '');
     if (seen.has(key)) return false;
     seen.add(key);
@@ -147,15 +152,20 @@ function isAbsoluteLapTime(time: string): boolean {
   return Boolean(time) && time.includes(':') && !time.startsWith('+');
 }
 
-function findFastestPracticeTime(sessionData: Record<string, PracticeSessionData> | null): string | null {
+function findFastestPracticeTime(
+  sessionData: Record<string, PracticeSessionData> | null,
+): string | null {
   if (!sessionData) return null;
   const values = Object.values(sessionData);
-  const p1 = values.find(d => d.position === '1');
+  const p1 = values.find((d) => d.position === '1');
   if (p1) return p1.time;
 
   return values
-    .filter(d => isAbsoluteLapTime(d.time))
-    .reduce<string | null>((best, d) => (!best || timeToSeconds(d.time) < timeToSeconds(best) ? d.time : best), null);
+    .filter((d) => isAbsoluteLapTime(d.time))
+    .reduce<string | null>(
+      (best, d) => (!best || timeToSeconds(d.time) < timeToSeconds(best) ? d.time : best),
+      null,
+    );
 }
 
 interface SessionKeyMatchArgs {
@@ -164,7 +174,11 @@ interface SessionKeyMatchArgs {
   targetCompact: string;
 }
 
-function sessionKeyMatchesDriver({ entryKey, targetLower, targetCompact }: SessionKeyMatchArgs): boolean {
+function sessionKeyMatchesDriver({
+  entryKey,
+  targetLower,
+  targetCompact,
+}: SessionKeyMatchArgs): boolean {
   const cleanK = entryKey.toLowerCase().replace(/[\s'-]/g, '');
   return cleanK === targetCompact || cleanK.includes(targetLower) || targetLower.includes(cleanK);
 }
@@ -174,10 +188,15 @@ interface SessionDriverLookupArgs {
   driverName: string;
 }
 
-function findSessionEntryForDriver({ sessionData, driverName }: SessionDriverLookupArgs): PracticeSessionData | null {
+function findSessionEntryForDriver({
+  sessionData,
+  driverName,
+}: SessionDriverLookupArgs): PracticeSessionData | null {
   const targetLower = driverName.toLowerCase();
   const targetCompact = targetLower.replace(/[\s'-]/g, '');
-  const matched = Object.entries(sessionData).find(([k]) => sessionKeyMatchesDriver({ entryKey: k, targetLower, targetCompact }));
+  const matched = Object.entries(sessionData).find(([k]) =>
+    sessionKeyMatchesDriver({ entryKey: k, targetLower, targetCompact }),
+  );
   return matched ? matched[1] : null;
 }
 
@@ -207,7 +226,11 @@ interface PracticeSessionCellsArgs {
   driverName: string;
 }
 
-function renderPracticeSessionCells({ sessionData, fastestTime, driverName }: PracticeSessionCellsArgs): string {
+function renderPracticeSessionCells({
+  sessionData,
+  fastestTime,
+  driverName,
+}: PracticeSessionCellsArgs): string {
   const dnp = '\n| colspan="2" align=center | {{abbr|DNP|Did Not Participate}}';
   if (!sessionData) return dnp;
   const matched = findSessionEntryForDriver({ sessionData, driverName });
@@ -218,7 +241,7 @@ function renderPracticeSessionCells({ sessionData, fastestTime, driverName }: Pr
 function findTestDriverConstructorId(
   entry: PracticeSessionData,
   cached: TestDriverEntry | undefined,
-  pdfRow: FiaDriverRow | undefined
+  pdfRow: FiaDriverRow | undefined,
 ): string | null {
   if (cached?.constructorId) return cached.constructorId;
   const fromTeam = teamNameToConstructorId(entry.teamName);
@@ -230,7 +253,7 @@ function findTestDriverConstructorId(
 function resolveTestDriverTeamTemplate(
   entry: PracticeSessionData,
   cached: TestDriverEntry | undefined,
-  pdfRow: FiaDriverRow | undefined
+  pdfRow: FiaDriverRow | undefined,
 ): string {
   const constructorId = findTestDriverConstructorId(entry, cached, pdfRow);
   return constructorId
@@ -240,11 +263,13 @@ function resolveTestDriverTeamTemplate(
 
 function renderTestDriverIdentity(
   entry: PracticeSessionData,
-  ctx: PracticeRenderContext
+  ctx: PracticeRenderContext,
 ): { num: string; name: string; flag: string; team: string } {
   const pdfRow = findPdfRowForPracticeName({ name: entry.driverName, pdfLookup: ctx.pdfLookup });
   const cached = lookupTestDriverEntry(entry.driverName, ctx.cachedTestDrivers);
-  const name = sanitizeWikiLinkText(cached?.name || canonicalizeTestDriverWikiName(entry.driverName));
+  const name = sanitizeWikiLinkText(
+    cached?.name || canonicalizeTestDriverWikiName(entry.driverName),
+  );
   return {
     num: sanitizeWikiNumber(cached?.number || pdfRow?.number || entry.number || '0'),
     name,
@@ -255,7 +280,7 @@ function renderTestDriverIdentity(
 
 function renderRaceDriverIdentity(
   entry: Driver,
-  ctx: PracticeRenderContext
+  ctx: PracticeRenderContext,
 ): { num: string; name: string; flag: string; team: string } {
   const name = [sanitizeWikiLinkText(entry.givenName), sanitizeWikiLinkText(entry.familyName)]
     .filter(Boolean)
@@ -268,15 +293,31 @@ function renderRaceDriverIdentity(
   };
 }
 
-function renderPracticeTableRow(entry: Driver | PracticeSessionData, ctx: PracticeRenderContext): string {
-  const id = 'driverName' in entry
-    ? renderTestDriverIdentity(entry, ctx)
-    : renderRaceDriverIdentity(entry, ctx);
+function renderPracticeTableRow(
+  entry: Driver | PracticeSessionData,
+  ctx: PracticeRenderContext,
+): string {
+  const id =
+    'driverName' in entry
+      ? renderTestDriverIdentity(entry, ctx)
+      : renderRaceDriverIdentity(entry, ctx);
   let row = `\n|-\n! ${id.num}\n| ${id.flag} [[${id.name}]]\n| ${id.team}`;
-  row += renderPracticeSessionCells({ sessionData: ctx.fp1, fastestTime: ctx.fp1Fastest, driverName: id.name });
+  row += renderPracticeSessionCells({
+    sessionData: ctx.fp1,
+    fastestTime: ctx.fp1Fastest,
+    driverName: id.name,
+  });
   if (!ctx.hasSprint) {
-    row += renderPracticeSessionCells({ sessionData: ctx.fp2, fastestTime: ctx.fp2Fastest, driverName: id.name });
-    row += renderPracticeSessionCells({ sessionData: ctx.fp3, fastestTime: ctx.fp3Fastest, driverName: id.name });
+    row += renderPracticeSessionCells({
+      sessionData: ctx.fp2,
+      fastestTime: ctx.fp2Fastest,
+      driverName: id.name,
+    });
+    row += renderPracticeSessionCells({
+      sessionData: ctx.fp3,
+      fastestTime: ctx.fp3Fastest,
+      driverName: id.name,
+    });
   }
   return row;
 }
@@ -297,16 +338,21 @@ The full practice results for the '''{{PAGENAME}}''' are outlined below:
 
 function buildPracticeTableFooter(hasSprint: boolean): string {
   const colspan = hasSprint ? 8 : 14;
-  const p1 = '<ref name="P1">[https://www.fia.com/system/files/decision-document/{{lc: {{PAGENAMEE}}}}_-_free_practice_1_classification.pdf {{PAGENAME}} - FP1 Classification] (PDF). Fédération Internationale de l\'Automobile.</ref>';
+  const p1 =
+    '<ref name="P1">[https://www.fia.com/system/files/decision-document/{{lc: {{PAGENAMEE}}}}_-_free_practice_1_classification.pdf {{PAGENAME}} - FP1 Classification] (PDF). Fédération Internationale de l\'Automobile.</ref>';
   if (hasSprint) {
     return `\n|-\n! colspan="${colspan}" style="text-align:center" |'''Source:''' ${p1}\n|}`;
   }
-  const p2 = '<ref name="P2">[https://www.fia.com/system/files/decision-document/{{lc: {{PAGENAMEE}}}}_-_free_practice_2_classification.pdf {{PAGENAME}} - FP2 Classification] (PDF). Fédération Internationale de l\'Automobile.</ref>';
-  const p3 = '<ref name="P3">[https://www.fia.com/system/files/decision-document/{{lc: {{PAGENAMEE}}}}_-_free_practice_3_classification.pdf {{PAGENAME}} - FP3 Classification] (PDF). Fédération Internationale de l\'Automobile.</ref>';
+  const p2 =
+    '<ref name="P2">[https://www.fia.com/system/files/decision-document/{{lc: {{PAGENAMEE}}}}_-_free_practice_2_classification.pdf {{PAGENAME}} - FP2 Classification] (PDF). Fédération Internationale de l\'Automobile.</ref>';
+  const p3 =
+    '<ref name="P3">[https://www.fia.com/system/files/decision-document/{{lc: {{PAGENAMEE}}}}_-_free_practice_3_classification.pdf {{PAGENAME}} - FP3 Classification] (PDF). Fédération Internationale de l\'Automobile.</ref>';
   return `\n|-\n! colspan="${colspan}" style="text-align:center" |'''Source:''' ${p1}${p2}${p3}\n|}`;
 }
 
-function buildQualiTeamTemplateMap(qualiResults: QualifyingResult[] | null): Record<string, string> {
+function buildQualiTeamTemplateMap(
+  qualiResults: QualifyingResult[] | null,
+): Record<string, string> {
   const map: Record<string, string> = {};
   for (const q of qualiResults ?? []) {
     const template = getTeamTemplate(q.constructor.constructorId, q.constructor.name);
@@ -324,8 +370,12 @@ export interface PracticeWikitextOptions {
 function buildPracticeRenderContext(
   drivers: Driver[],
   qualiResults: QualifyingResult[] | null,
-  sessions: { fp1: Record<string, PracticeSessionData> | null; fp2: Record<string, PracticeSessionData> | null; fp3: Record<string, PracticeSessionData> | null },
-  options?: PracticeWikitextOptions
+  sessions: {
+    fp1: Record<string, PracticeSessionData> | null;
+    fp2: Record<string, PracticeSessionData> | null;
+    fp3: Record<string, PracticeSessionData> | null;
+  },
+  options?: PracticeWikitextOptions,
 ): PracticeRenderContext {
   const pdfLookup = options?.pdfText
     ? buildDriverNameLookup(parseFiaEntryListPdf(options.pdfText, drivers).fp1TestDrivers)
@@ -345,7 +395,10 @@ function buildPracticeRenderContext(
   };
 }
 
-function sortPracticeEntries(drivers: Driver[], ctx: PracticeRenderContext): Array<Driver | PracticeSessionData> {
+function sortPracticeEntries(
+  drivers: Driver[],
+  ctx: PracticeRenderContext,
+): Array<Driver | PracticeSessionData> {
   const extraFp2 = ctx.hasSprint ? null : ctx.fp2;
   const extraFp3 = ctx.hasSprint ? null : ctx.fp3;
   const testDriverRows = dedupeTestDriverRows([
@@ -353,8 +406,10 @@ function sortPracticeEntries(drivers: Driver[], ctx: PracticeRenderContext): Arr
     ...collectTestDriversFromSession(extraFp2, ctx),
     ...collectTestDriversFromSession(extraFp3, ctx),
   ]);
-  const rosterDrivers = drivers.filter(d => DRIVER_TO_CONSTRUCTOR_2026[d.driverId]);
-  return [...rosterDrivers, ...testDriverRows].sort((a, b) => getEntryCarNumber(a) - getEntryCarNumber(b));
+  const rosterDrivers = drivers.filter((d) => DRIVER_TO_CONSTRUCTOR_2026[d.driverId]);
+  return [...rosterDrivers, ...testDriverRows].sort(
+    (a, b) => getEntryCarNumber(a) - getEntryCarNumber(b),
+  );
 }
 
 function getEntryCarNumber(entry: Driver | PracticeSessionData): number {
@@ -375,7 +430,9 @@ export interface GeneratePracticeWikitextInput {
 export function generatePracticeWikitext(input: GeneratePracticeWikitextInput): string {
   const { drivers, qualiResults, fp1 = null, fp2 = null, fp3 = null, options } = input;
   const ctx = buildPracticeRenderContext(drivers, qualiResults, { fp1, fp2, fp3 }, options);
-  const rows = sortPracticeEntries(drivers, ctx).map(entry => renderPracticeTableRow(entry, ctx)).join('');
+  const rows = sortPracticeEntries(drivers, ctx)
+    .map((entry) => renderPracticeTableRow(entry, ctx))
+    .join('');
   return buildPracticeTableHeader(ctx.hasSprint) + rows + buildPracticeTableFooter(ctx.hasSprint);
 }
 
@@ -432,7 +489,9 @@ function hasWorseFiaPlaceholderCount({ existing, next }: WikitextPair): boolean 
 
 function isPracticeTableLostDrivers({ existing, next }: WikitextPair): boolean {
   const existingDrivers = countPracticeDriverLinks(existing);
-  return existingDrivers >= 10 && countPracticeDriverLinks(next) < Math.floor(existingDrivers * 0.5);
+  return (
+    existingDrivers >= 10 && countPracticeDriverLinks(next) < Math.floor(existingDrivers * 0.5)
+  );
 }
 
 interface FallbackGluedCheckArgs {
@@ -441,7 +500,11 @@ interface FallbackGluedCheckArgs {
   options?: { usedF1comFallback?: boolean; rawHadGluedTlas?: boolean };
 }
 
-function shouldSkipFallbackGluedRegression({ pair, existingGlued, options }: FallbackGluedCheckArgs): boolean {
+function shouldSkipFallbackGluedRegression({
+  pair,
+  existingGlued,
+  options,
+}: FallbackGluedCheckArgs): boolean {
   if (!options?.usedF1comFallback || !options?.rawHadGluedTlas) return false;
   if (existingGlued) return false;
   return hasWorseFiaPlaceholderCount(pair);
@@ -454,7 +517,7 @@ function shouldSkipFallbackGluedRegression({ pair, existingGlued, options }: Fal
 export function shouldSkipDegradedPracticeOverwrite(
   existingPageWikitext: string,
   newPracticeWikitext: string,
-  options?: { usedF1comFallback?: boolean; rawHadGluedTlas?: boolean }
+  options?: { usedF1comFallback?: boolean; rawHadGluedTlas?: boolean },
 ): boolean {
   const existing = extractPracticeResultsSection(existingPageWikitext);
   if (!existing?.includes('wikitable')) return false;

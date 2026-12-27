@@ -49,7 +49,10 @@ export function sanitizeWikiLinkText(value: unknown): string {
  */
 export function sanitizeConstructorTemplateName(value: unknown): string {
   const plain = sanitizeWikiPlain(value, 60);
-  const cleaned = plain.replace(/[^\w\s-]/g, '').replace(/\s+/g, ' ').trim();
+  const cleaned = plain
+    .replace(/[^\w\s-]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return cleaned;
 }
 
@@ -68,6 +71,8 @@ export function sanitizeWikiTimeOrStatus(value: unknown): string {
 
 /** Car numbers and similar short numeric codes. */
 export function sanitizeWikiNumber(value: unknown): string {
-  const s = toPlainString(value).replace(/[^\dA-Za-z-]/g, '').slice(0, 8);
+  const s = toPlainString(value)
+    .replace(/[^\dA-Za-z-]/g, '')
+    .slice(0, 8);
   return s;
 }

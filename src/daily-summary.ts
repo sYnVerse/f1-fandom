@@ -11,7 +11,7 @@ function getCurrentPacificHour(): number {
     hour: '2-digit',
     hour12: false,
   });
-  const hourStr = formatter.formatToParts(new Date()).find(p => p.type === 'hour')?.value || '0';
+  const hourStr = formatter.formatToParts(new Date()).find((p) => p.type === 'hour')?.value || '0';
   return parseInt(hourStr, 10);
 }
 
@@ -31,7 +31,7 @@ function buildFailedLogsSection(failedLogs: any[]): string {
                     <td style="color: #4b5563; padding: 12px;"><code style="font-family: monospace; background-color: #f3f4f6; padding: 2px 4px; border-radius: 4px;">${l.method}</code></td>
                     <td style="color: #b91c1c; word-break: break-all; padding: 12px;">${l.errorReason || 'Unknown error'}</td>
                   </tr>
-                `
+                `,
     )
     .join('');
   return `
@@ -58,7 +58,7 @@ interface WarningSectionInput {
 
 function buildWarningListSection({ title, warnings }: WarningSectionInput): string {
   if (warnings.length === 0) return '';
-  const items = warnings.map(w => `<li style="margin-bottom: 6px;">${w}</li>`).join('');
+  const items = warnings.map((w) => `<li style="margin-bottom: 6px;">${w}</li>`).join('');
   return `
           <h3 style="margin: 24px 0 12px 0; color: #d97706; font-size: 16px; font-weight: 600;">${title}</h3>
           <ul style="margin: 0; padding-left: 20px; color: #92400e; font-size: 13px;">${items}</ul>
@@ -83,7 +83,10 @@ function getKvUsageColor(kvPutPercent: number): string {
 }
 
 function buildDailySummaryHtml(data: DailySummaryEmailData): string {
-  const kvPutPercent = Math.min(100, Math.round((data.kvPutCount / KV_FREE_TIER_DAILY_WRITE_LIMIT) * 100));
+  const kvPutPercent = Math.min(
+    100,
+    Math.round((data.kvPutCount / KV_FREE_TIER_DAILY_WRITE_LIMIT) * 100),
+  );
   const kvUsageColor = getKvUsageColor(kvPutPercent);
   const failBg = data.failedCalls > 0 ? '#fef2f2' : '#f9fafb';
   const failBorder = data.failedCalls > 0 ? '#fee2e2' : '#f3f4f6';
@@ -169,7 +172,11 @@ interface ResendSummaryEmailRequest {
   html: string;
 }
 
-async function sendResendSummaryEmail({ resendApiKey, pacificDateStr, html }: ResendSummaryEmailRequest): Promise<Response> {
+async function sendResendSummaryEmail({
+  resendApiKey,
+  pacificDateStr,
+  html,
+}: ResendSummaryEmailRequest): Promise<Response> {
   return fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -208,14 +215,14 @@ export async function checkAndSendDailySummary(env: any): Promise<void> {
     getDailyKvPutCount(kv, pacificDateStr),
   ]);
 
-  const succeededCalls = logs.filter(l => l.success).length;
+  const succeededCalls = logs.filter((l) => l.success).length;
   const html = buildDailySummaryHtml({
     pacificDateStr,
     totalCalls: logs.length,
     succeededCalls,
     failedCalls: logs.length - succeededCalls,
     kvPutCount,
-    failedLogs: logs.filter(l => !l.success),
+    failedLogs: logs.filter((l) => !l.success),
     flagWarnings,
     crawlerWarnings,
   });

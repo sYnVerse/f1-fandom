@@ -15,10 +15,7 @@ function assert(condition: boolean, message: string): void {
   }
 }
 
-assert(
-  latestDataKey(10) === '2026_round_10_latest_data_synced',
-  'Latest_Data KV key'
-);
+assert(latestDataKey(10) === '2026_round_10_latest_data_synced', 'Latest_Data KV key');
 
 const sample =
   '{{#switch:{{{1}}}|number = 10|gp = [[2026 Belgian Grand Prix]]|gpnumber = 1159}}<noinclude>{{Documentation}}</noinclude>';
@@ -30,10 +27,7 @@ assert(parsed!.gp === '[[2026 Belgian Grand Prix]]', `Unexpected gp: ${parsed!.g
 assert(parsed!.gpnumber === 1159, `Expected gpnumber 1159, got ${parsed!.gpnumber}`);
 
 const regenerated = generateLatestDataWikitext(parsed!);
-assert(
-  regenerated === sample,
-  `Round-trip wikitext mismatch:\n${regenerated}\nvs\n${sample}`
-);
+assert(regenerated === sample, `Round-trip wikitext mismatch:\n${regenerated}\nvs\n${sample}`);
 
 // Already up to date for the same GP
 const same = computeNextLatestDataValues(parsed, 2026, 10, 'Belgian Grand Prix');
@@ -62,7 +56,7 @@ const seasonStart = computeNextLatestDataValues(
   { number: 22, gp: '[[2026 Abu Dhabi Grand Prix]]', gpnumber: 1171 },
   2027,
   1,
-  'Australian Grand Prix'
+  'Australian Grand Prix',
 );
 assert(seasonStart.number === 1, 'New season resets number to round 1');
 assert(seasonStart.gp === '[[2027 Australian Grand Prix]]', 'New season updates gp year');

@@ -33,7 +33,7 @@ const allowed = resolveAllowedWikiHosts({
 assert(allowed.has('f1.fandom.com'), 'default host missing');
 assert(
   DEFAULT_ALLOWED_WIKI_HOSTS.includes('f1.fandom.com'),
-  'DEFAULT_ALLOWED_WIKI_HOSTS should include f1.fandom.com'
+  'DEFAULT_ALLOWED_WIKI_HOSTS should include f1.fandom.com',
 );
 
 assert(assertAllowedWikiDomain('f1.fandom.com', allowed) === 'f1.fandom.com', 'bare host');

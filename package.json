@@ -2,6 +2,7 @@
   "name": "f1-wiki-automator",
   "version": "1.0.0",
   "description": "Cloudflare Worker application to automate F1 fandom wiki page management",
+  "license": "AGPL-3.0-or-later",
   "main": "src/index.ts",
   "scripts": {
     "dev": "wrangler dev",
@@ -20,6 +21,10 @@
     "test": "npm run build && npm run test:vitest && npm run test:unit",
     "test:all": "npm test && npm run test:e2e"
   },
+  "dependencies": {
+    "@sentry/cloudflare": "^11.29.0",
+    "unpdf": "^3.0.0"
+  },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
     "@playwright/test": "^1.66.1",
@@ -32,10 +37,5 @@
     "typescript": "^7.0.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"
-  },
-  "dependencies": {
-    "@sentry/cloudflare": "^11.29.0",
-    "unpdf": "^3.0.0"
-  },
-  "license": "AGPL-3.0-or-later"
+  }
 }

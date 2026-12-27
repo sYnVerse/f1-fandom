@@ -92,9 +92,9 @@ function normalizeWhitespace(pdfText: string): string {
 
 function findFp1SectionStart(normalized: string): number {
   const lower = normalized.toLowerCase();
-  const indices = FP1_SECTION_MARKERS
-    .map(marker => lower.indexOf(marker))
-    .filter(idx => idx !== -1);
+  const indices = FP1_SECTION_MARKERS.map((marker) => lower.indexOf(marker)).filter(
+    (idx) => idx !== -1,
+  );
   return indices.length > 0 ? Math.min(...indices) : -1;
 }
 
@@ -107,7 +107,7 @@ interface CarNumberContext {
 
 function findPermanentNumberByTla(tla: string, mainDrivers: Driver[]): string | undefined {
   const upperTla = tla.toUpperCase();
-  const match = mainDrivers.find(d => d.code?.toUpperCase() === upperTla);
+  const match = mainDrivers.find((d) => d.code?.toUpperCase() === upperTla);
   return match?.permanentNumber;
 }
 
@@ -142,7 +142,7 @@ function normalizeCarNumber(ctx: CarNumberContext): string {
 function titleCaseName(name: string): string {
   return name
     .split(/\s+/)
-    .map(part => {
+    .map((part) => {
       if (!part) return part;
       if (part.length <= 3 && part === part.toUpperCase()) {
         return part.charAt(0) + part.slice(1).toLowerCase();
@@ -176,7 +176,7 @@ function parseSingleRow(
   rowBody: string,
   start: RowStart,
   mainDrivers: Driver[],
-  isFp1Section: boolean
+  isFp1Section: boolean,
 ): FiaDriverRow | null {
   if (!rowBody) return null;
   const natMatch = rowBody.match(/^(.+?)\s+([A-Z]{3})\s+(.+)$/);
@@ -188,7 +188,12 @@ function parseSingleRow(
   if (!constructor) return null;
 
   return {
-    number: normalizeCarNumber({ rawNumber: start.rawNumber, tla: start.tla, mainDrivers, isFp1Section }),
+    number: normalizeCarNumber({
+      rawNumber: start.rawNumber,
+      tla: start.tla,
+      mainDrivers,
+      isFp1Section,
+    }),
     tla: start.tla,
     name: titleCaseName(rawName.trim()),
     natCode: natCode.toUpperCase(),
@@ -201,7 +206,7 @@ function parseSingleRow(
 function parseRowsFromText(
   text: string,
   mainDrivers: Driver[],
-  isFp1Section: boolean
+  isFp1Section: boolean,
 ): FiaDriverRow[] {
   const rows: FiaDriverRow[] = [];
   const seen = new Set<string>();
@@ -211,7 +216,12 @@ function parseRowsFromText(
     const start = starts[i];
     const sliceStart = start.index + start.rawNumber.length + 1 + start.tla.length + 1;
     const sliceEnd = i + 1 < starts.length ? starts[i + 1].index : text.length;
-    const row = parseSingleRow(text.slice(sliceStart, sliceEnd).trim(), start, mainDrivers, isFp1Section);
+    const row = parseSingleRow(
+      text.slice(sliceStart, sliceEnd).trim(),
+      start,
+      mainDrivers,
+      isFp1Section,
+    );
     if (!row) continue;
 
     const key = `${row.tla}:${row.name.toLowerCase()}`;
@@ -223,7 +233,10 @@ function parseRowsFromText(
   return rows;
 }
 
-export function parseFiaEntryListPdf(pdfText: string, mainDrivers: Driver[] = []): {
+export function parseFiaEntryListPdf(
+  pdfText: string,
+  mainDrivers: Driver[] = [],
+): {
   entrants: FiaDriverRow[];
   fp1TestDrivers: FiaDriverRow[];
 } {
@@ -236,8 +249,8 @@ export function parseFiaEntryListPdf(pdfText: string, mainDrivers: Driver[] = []
   const entrants = parseRowsFromText(mainText, mainDrivers, false);
   const fp1TestDrivers = fp1Text ? parseRowsFromText(fp1Text, mainDrivers, true) : [];
 
-  const mainTlas = new Set(entrants.map(r => r.tla));
-  const filteredFp1 = fp1TestDrivers.filter(row => !mainTlas.has(row.tla));
+  const mainTlas = new Set(entrants.map((r) => r.tla));
+  const filteredFp1 = fp1TestDrivers.filter((row) => !mainTlas.has(row.tla));
 
   return { entrants, fp1TestDrivers: filteredFp1 };
 }
@@ -264,11 +277,18 @@ function rowMatchesCleanName(row: FiaDriverRow, cleanName: string, lastName: str
   return hasLastName && (cleanName.includes(rowLower) || rowLower.includes(cleanName));
 }
 
-export function isDriverListedInFiaPdf(driverName: string, pdfText: string, mainDrivers: Driver[] = []): boolean {
+export function isDriverListedInFiaPdf(
+  driverName: string,
+  pdfText: string,
+  mainDrivers: Driver[] = [],
+): boolean {
   const { entrants, fp1TestDrivers } = parseFiaEntryListPdf(pdfText, mainDrivers);
   const allRows = [...entrants, ...fp1TestDrivers];
   const lookup = buildDriverNameLookup(allRows);
-  const cleanName = driverName.toLowerCase().replace(/[\s'-]/g, ' ').trim();
+  const cleanName = driverName
+    .toLowerCase()
+    .replace(/[\s'-]/g, ' ')
+    .trim();
   const cleanKey = cleanName.replace(/\s+/g, '');
 
   if (lookup.has(cleanName) || lookup.has(cleanKey)) {
@@ -277,5 +297,5 @@ export function isDriverListedInFiaPdf(driverName: string, pdfText: string, main
 
   const parts = cleanName.split(/\s+/);
   const lastName = parts[parts.length - 1];
-  return allRows.some(row => rowMatchesCleanName(row, cleanName, lastName));
+  return allRows.some((row) => rowMatchesCleanName(row, cleanName, lastName));
 }

@@ -9,12 +9,18 @@ test.describe('Full page editor and wiki publish flows', () => {
     await page.goto('/');
 
     await page.getByRole('button', { name: 'Fetch Current Wiki Page' }).click();
-    await expect(page.locator('#wiki-full-page-editor')).toHaveValue('== Current Wiki Page ==\nSome content');
+    await expect(page.locator('#wiki-full-page-editor')).toHaveValue(
+      '== Current Wiki Page ==\nSome content',
+    );
     await expectConsoleLog(page, 'loaded successfully');
 
     // Missing page clears editor
     await page.route('**/api/wiki-content', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ exists: false, content: '' }) })
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ exists: false, content: '' }),
+      }),
     );
     await page.getByRole('button', { name: 'Fetch Current Wiki Page' }).click();
     await expect(page.locator('#wiki-full-page-editor')).toHaveValue('');
@@ -22,7 +28,11 @@ test.describe('Full page editor and wiki publish flows', () => {
 
     // Error response logs error
     await page.route('**/api/wiki-content', (route) =>
-      route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Host is not allowlisted' }) })
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Host is not allowlisted' }),
+      }),
     );
     await page.getByRole('button', { name: 'Fetch Current Wiki Page' }).click();
     await expectConsoleLog(page, 'Error loading page text: Host is not allowlisted');
@@ -58,14 +68,19 @@ test.describe('Full page editor and wiki publish flows', () => {
     expect(publishPayload.turnstileToken).toBe('mock-turnstile-token');
   });
 
-  test('publishes section with currentFullText and handles validation and failures', async ({ page }) => {
+  test('publishes section with currentFullText and handles validation and failures', async ({
+    page,
+  }) => {
     const publishPayloads: any[] = [];
     await mockDashboardApis(page, {
       wikiContent: { exists: true, content: '===Practice Results===\nOld\n===Grid===\nKeep' },
       publish: (body) => {
         publishPayloads.push(body);
         if (body.text.includes('TRIGGER_FAIL')) {
-          return { status: 403, json: { success: false, error: 'Owner token required or invalid' } };
+          return {
+            status: 403,
+            json: { success: false, error: 'Owner token required or invalid' },
+          };
         }
         return { status: 200, json: { success: true } };
       },
@@ -110,7 +125,11 @@ test.describe('Full page editor and wiki publish flows', () => {
     await page.getByRole('button', { name: 'Deploy Full Page Content' }).click();
     await expectConsoleLog(page, 'Bot credentials missing.');
 
-    await fillBotCredentials(page, { username: 'Bot@Test', password: 'pw', ownerToken: 'full-tok' });
+    await fillBotCredentials(page, {
+      username: 'Bot@Test',
+      password: 'pw',
+      ownerToken: 'full-tok',
+    });
     await page.getByRole('button', { name: 'Deploy Full Page Content' }).click();
     await expectConsoleLog(page, 'Wikitext editor is empty.');
 

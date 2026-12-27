@@ -2,10 +2,37 @@ import { PracticeSessionData } from './f1-api';
 import { bufferKvWarning } from './kv-ops';
 
 const SESSION_ARTICLE_KEYWORDS: Record<string, string[]> = {
-  'FP1': ['fp1', 'free-practice-1', 'first-practice', 'practice-1', 'practice-one', 'free-practice-one'],
-  'FP2': ['fp2', 'free-practice-2', 'second-practice', 'practice-2', 'practice-two', 'free-practice-two'],
-  'FP3': ['fp3', 'free-practice-3', 'third-practice', 'practice-3', 'practice-three', 'free-practice-three'],
-  'Sprint Qualifying': ['sprint-qualifying', 'sprint-shootout', 'sprint-quali', 'sprint-qualifying-1', 'sq1'],
+  FP1: [
+    'fp1',
+    'free-practice-1',
+    'first-practice',
+    'practice-1',
+    'practice-one',
+    'free-practice-one',
+  ],
+  FP2: [
+    'fp2',
+    'free-practice-2',
+    'second-practice',
+    'practice-2',
+    'practice-two',
+    'free-practice-two',
+  ],
+  FP3: [
+    'fp3',
+    'free-practice-3',
+    'third-practice',
+    'practice-3',
+    'practice-three',
+    'free-practice-three',
+  ],
+  'Sprint Qualifying': [
+    'sprint-qualifying',
+    'sprint-shootout',
+    'sprint-quali',
+    'sprint-qualifying-1',
+    'sq1',
+  ],
 };
 
 export async function appendKvWarning(kv: any, key: string, message: string): Promise<void> {
@@ -19,12 +46,12 @@ export async function logCrawlerFailure(kv: any, message: string): Promise<void>
 
 function formatPracticeSessionContext(
   label: string,
-  results: Record<string, PracticeSessionData> | null
+  results: Record<string, PracticeSessionData> | null,
 ): string {
   if (!results || Object.keys(results).length === 0) return '';
   let section = `### ${label} Results:\n`;
   const sorted = Object.values(results).sort(
-    (a, b) => parseInt(a.position, 10) - parseInt(b.position, 10)
+    (a, b) => parseInt(a.position, 10) - parseInt(b.position, 10),
   );
   for (const r of sorted) {
     section += `Pos ${r.position}: No. ${r.number} ${r.driverName} (${r.teamName}) - Time: ${r.time}\n`;
@@ -35,16 +62,16 @@ function formatPracticeSessionContext(
 function formatEntryListContext(drivers: any[]): string {
   if (!drivers || drivers.length === 0) return '';
   const lines = drivers.map(
-    d => `- No. ${d.permanentNumber || 'TBA'}: ${d.givenName} ${d.familyName} (${d.nationality})`
+    (d) => `- No. ${d.permanentNumber || 'TBA'}: ${d.givenName} ${d.familyName} (${d.nationality})`,
   );
   return `### Entry List (Drivers and Teams):\n${lines.join('\n')}\n\n`;
 }
 
 function formatStandingsContext(driverStandings?: any[]): string {
   if (!driverStandings || driverStandings.length === 0) return '';
-  const lines = driverStandings.slice(0, 10).map(
-    (s, idx) => `${idx + 1}. ${s.Driver.givenName} ${s.Driver.familyName}: ${s.points} pts`
-  );
+  const lines = driverStandings
+    .slice(0, 10)
+    .map((s, idx) => `${idx + 1}. ${s.Driver.givenName} ${s.Driver.familyName}: ${s.points} pts`);
   return `### Driver Championship Standings (Pre-Race):\n${lines.join('\n')}\n\n`;
 }
 
@@ -77,7 +104,8 @@ function formatSprintQualiContext(sprintQualiResults?: any[]): string {
 function formatSprintContext(sprintResults: any[]): string {
   if (!sprintResults || sprintResults.length === 0) return '';
   const lines = sprintResults.map(
-    (r, idx) => `Pos ${idx + 1}: No. ${r.number} ${r.driver.givenName} ${r.driver.familyName} (${r.constructor.name}) - Points: ${r.points}`
+    (r, idx) =>
+      `Pos ${idx + 1}: No. ${r.number} ${r.driver.givenName} ${r.driver.familyName} (${r.constructor.name}) - Points: ${r.points}`,
   );
   return `### Sprint Race Results:\n${lines.join('\n')}\n\n`;
 }
@@ -88,10 +116,10 @@ function formatRaceContext(raceResults: any[]): string {
     const timeStr = r.Time ? r.Time.time : r.status;
     return `Pos ${idx + 1}: No. ${r.number} ${r.driver.givenName} ${r.driver.familyName} (${r.constructor.name}) - Time/Status: ${timeStr}, Points: ${r.points}`;
   });
-  const fl = raceResults.find(r => r.FastestLap?.rank === '1');
+  const fl = raceResults.find((r) => r.FastestLap?.rank === '1');
   if (fl?.FastestLap) {
     lines.push(
-      `Fastest Lap: No. ${fl.number} ${fl.driver.givenName} ${fl.driver.familyName} - Time: ${fl.FastestLap.Time.time} on lap ${fl.FastestLap.lap}`
+      `Fastest Lap: No. ${fl.number} ${fl.driver.givenName} ${fl.driver.familyName} - Time: ${fl.FastestLap.Time.time} on lap ${fl.FastestLap.lap}`,
     );
   }
   return `### Main Race Results:\n${lines.join('\n')}\n\n`;
@@ -129,7 +157,16 @@ export interface PromptContextInput {
 }
 
 export function generatePromptContext(input: PromptContextInput): string {
-  const { race, drivers, standings, qualiResults, sprintResults, raceResults, practiceResults, sprintQualiResults } = input;
+  const {
+    race,
+    drivers,
+    standings,
+    qualiResults,
+    sprintResults,
+    raceResults,
+    practiceResults,
+    sprintQualiResults,
+  } = input;
   const header =
     `Race: ${race.season} Round ${race.round} - ${race.raceName}\n` +
     `Circuit: ${race.Circuit.circuitName} in ${race.Circuit.Location.locality}, ${race.Circuit.Location.country}\n\n`;
@@ -284,7 +321,7 @@ function collectMatchingParagraphs(html: string, pattern: RegExp): string[] {
 function extractArticleText(html: string): string {
   const f1Paragraphs = collectMatchingParagraphs(
     html,
-    /<p[^>]*class="[^"]*f1-paragraph[^"]*"[^>]*>([\s\S]*?)<\/p>/gi
+    /<p[^>]*class="[^"]*f1-paragraph[^"]*"[^>]*>([\s\S]*?)<\/p>/gi,
   );
   if (f1Paragraphs.length > 0) return f1Paragraphs.join('\n\n');
 
@@ -294,8 +331,9 @@ function extractArticleText(html: string): string {
 }
 
 const F1COM_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
 };
 
 async function fetchHtmlOrThrow(url: string, label: string): Promise<string> {
@@ -312,11 +350,13 @@ function pickBestArticleLink(raceHtml: string, racingKey: string, sessionName: s
     throw new Error(`No article links found on F1.com race page for ${racingKey}`);
   }
   const ranked = articleLinks
-    .map(link => ({ link, score: scoreArticleRelevance(link, sessionName) }))
-    .filter(item => item.score > 0)
+    .map((link) => ({ link, score: scoreArticleRelevance(link, sessionName) }))
+    .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score);
   if (ranked.length === 0) {
-    throw new Error(`No relevant ${sessionName} article found on F1.com race page for ${racingKey}`);
+    throw new Error(
+      `No relevant ${sessionName} article found on F1.com race page for ${racingKey}`,
+    );
   }
   return ranked[0].link;
 }
@@ -324,7 +364,7 @@ function pickBestArticleLink(raceHtml: string, racingKey: string, sessionName: s
 export async function fetchF1comSessionArticle(
   year: number,
   racingKey: string,
-  sessionName: string
+  sessionName: string,
 ): Promise<string> {
   const racePageUrl = `https://www.formula1.com/en/racing/${year}/${racingKey}`;
   const raceHtml = await fetchHtmlOrThrow(racePageUrl, 'F1.com race page');
@@ -369,7 +409,7 @@ async function callOpenAI(apiKey: string, prompt: string): Promise<string> {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
+      Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
       model: 'gpt-4o-mini',
@@ -380,7 +420,7 @@ async function callOpenAI(apiKey: string, prompt: string): Promise<string> {
   if (!res.ok) {
     throw new Error(`OpenAI API error: ${res.status} ${await res.text()}`);
   }
-  const data = await res.json() as any;
+  const data = (await res.json()) as any;
   const text = data.choices?.[0]?.message?.content;
   if (!text) throw new Error('Empty response from OpenAI API');
   return text.trim();
@@ -388,9 +428,9 @@ async function callOpenAI(apiKey: string, prompt: string): Promise<string> {
 
 async function callWorkersAI(aiBinding: any, prompt: string): Promise<string> {
   if (!aiBinding) throw new Error('Cloudflare AI binding not available');
-  const response = await aiBinding.run('@cf/meta/llama-3-8b-instruct', {
+  const response = (await aiBinding.run('@cf/meta/llama-3-8b-instruct', {
     messages: [{ role: 'user', content: prompt }],
-  }) as any;
+  })) as any;
   const text = response.response;
   if (!text) throw new Error('Empty response from Workers AI');
   return text.trim();
@@ -402,7 +442,7 @@ function getProviderOrder(env: any): string[] {
   const primary =
     env.LLM_PROVIDER ||
     (env.GEMINI_API_KEY ? 'gemini' : env.OPENAI_API_KEY ? 'openai' : 'workers-ai');
-  return [primary, ...ALL_LLM_PROVIDERS.filter(p => p !== primary)];
+  return [primary, ...ALL_LLM_PROVIDERS.filter((p) => p !== primary)];
 }
 
 const LLM_PROVIDER_HANDLERS: Record<string, (env: any, prompt: string) => Promise<string>> = {
@@ -420,21 +460,27 @@ const LLM_PROVIDER_HANDLERS: Record<string, (env: any, prompt: string) => Promis
   },
 };
 
-async function invokeLlmProvider(provider: string, env: any, prompt: string): Promise<string | null> {
+async function invokeLlmProvider(
+  provider: string,
+  env: any,
+  prompt: string,
+): Promise<string | null> {
   const handler = LLM_PROVIDER_HANDLERS[provider];
   return handler ? handler(env, prompt) : null;
 }
 
-function hasArticleCrawlOptions(
-  options?: { year?: number; racingKey?: string; sessionName?: string }
-): options is { year: number; racingKey: string; sessionName: string } {
+function hasArticleCrawlOptions(options?: {
+  year?: number;
+  racingKey?: string;
+  sessionName?: string;
+}): options is { year: number; racingKey: string; sessionName: string } {
   return Boolean(options?.year && options?.racingKey && options?.sessionName);
 }
 
 async function appendCrawledArticleContext(
   env: any,
   baseContext: string,
-  options?: { year?: number; racingKey?: string; sessionName?: string }
+  options?: { year?: number; racingKey?: string; sessionName?: string },
 ): Promise<string> {
   if (!hasArticleCrawlOptions(options)) {
     return baseContext;
@@ -443,7 +489,7 @@ async function appendCrawledArticleContext(
     const articleText = await fetchF1comSessionArticle(
       options.year,
       options.racingKey,
-      options.sessionName
+      options.sessionName,
     );
     return `${baseContext}\n### Official F1.com ${options.sessionName} Article:\n${articleText}\n`;
   } catch (e: any) {
@@ -462,7 +508,7 @@ export async function generateReportForSection(
     year?: number;
     racingKey?: string;
     sessionName?: string;
-  }
+  },
 ): Promise<string> {
   const enrichedContext = await appendCrawledArticleContext(env, promptContext, options);
   const prompt = getPromptForSection(sectionName, enrichedContext);
@@ -479,5 +525,7 @@ export async function generateReportForSection(
     }
   }
 
-  throw new Error(`All LLM providers failed. Last error: ${lastError ? lastError.message : 'Unknown'}`);
+  throw new Error(
+    `All LLM providers failed. Last error: ${lastError ? lastError.message : 'Unknown'}`,
+  );
 }

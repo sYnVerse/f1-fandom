@@ -65,7 +65,7 @@ export function findSectionRanges(fullText: string, header: string): SectionRang
 }
 
 export function pageContainsHeader(fullText: string, header: string): boolean {
-  return splitLines(fullText).some(line => sectionHeadingMatches(line, header));
+  return splitLines(fullText).some((line) => sectionHeadingMatches(line, header));
 }
 
 export function stripLeadingHeadingFromContent(content: string): string {
@@ -79,7 +79,7 @@ export function stripLeadingHeadingFromContent(content: string): string {
 function stripDelimitedRanges(
   text: string,
   openToken: string,
-  findEnd: (input: string, start: number) => number
+  findEnd: (input: string, start: number) => number,
 ): string {
   let result = '';
   let i = 0;
@@ -171,7 +171,10 @@ export function parsePipeParamLine(line: string): PipeParamLineParts | null {
   };
 }
 
-export function extractBackgroundTemplates(sectionContent: string): { weatherTemplate: string; tyresTemplate: string } {
+export function extractBackgroundTemplates(sectionContent: string): {
+  weatherTemplate: string;
+  tyresTemplate: string;
+} {
   let weatherTemplate = '';
   let tyresTemplate = '';
 

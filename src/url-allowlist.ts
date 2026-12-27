@@ -111,10 +111,7 @@ function hasNonRootUrlParts(url: URL): boolean {
 }
 
 /** Exact-match allowlisted hostname (https only). Returns canonical hostname. */
-export function assertAllowlistedHostname(
-  raw: unknown,
-  allowedHosts: ReadonlySet<string>
-): string {
+export function assertAllowlistedHostname(raw: unknown, allowedHosts: ReadonlySet<string>): string {
   const url = parseHttpsUrl(raw, true);
   if (hasNonRootUrlParts(url)) {
     throw new UrlAllowlistError('Value must be a hostname only');
@@ -129,7 +126,7 @@ export function assertAllowlistedHostname(
 export function assertAllowlistedHttpsUrl(
   raw: unknown,
   allowedHosts: ReadonlySet<string>,
-  pathPredicate?: (pathname: string) => boolean
+  pathPredicate?: (pathname: string) => boolean,
 ): string {
   const url = parseHttpsUrl(raw, false);
   assertHostnameInAllowlist(url, allowedHosts);
@@ -186,6 +183,6 @@ export function assertAllowedPracticeSessionUrl(raw: unknown): string {
   return assertAllowlistedHttpsUrl(
     raw,
     new Set(DEFAULT_ALLOWED_PRACTICE_HOSTS),
-    isAllowedPracticePath
+    isAllowedPracticePath,
   );
 }

@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Worker HTTP API (live wrangler dev)', () => {
-  test('serves SPA HTML with injected Turnstile site key on / and /index.html', async ({ request }) => {
+  test('serves SPA HTML with injected Turnstile site key on / and /index.html', async ({
+    request,
+  }) => {
     for (const path of ['/', '/index.html']) {
       const res = await request.get(path);
       expect(res.status()).toBe(200);
@@ -59,7 +61,9 @@ test.describe('Worker HTTP API (live wrangler dev)', () => {
       expect(missing.status()).toBe(400);
 
       for (const domain of badDomains) {
-        const res = await request.post(endpoint, { data: { domain, title: '2026 Australian Grand Prix' } });
+        const res = await request.post(endpoint, {
+          data: { domain, title: '2026 Australian Grand Prix' },
+        });
         expect(res.status(), `${endpoint} should reject ${domain}`).toBe(400);
       }
     }
