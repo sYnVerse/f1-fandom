@@ -28,4 +28,4 @@ async function main() {
   console.log('verify-legacy-kv: all assertions passed');
 }
 
-main();
+void main();

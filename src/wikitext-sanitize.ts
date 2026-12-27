@@ -5,9 +5,21 @@
 
 const DEFAULT_MAX = 120;
 
+function toPlainString(value: unknown): string {
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint'
+  ) {
+    return String(value);
+  }
+  return '';
+}
+
 /** Remove HTML tags and wikitext-significant punctuation from plain fields. */
 export function sanitizeWikiPlain(value: unknown, maxLen = DEFAULT_MAX): string {
-  let s = String(value ?? '');
+  let s = toPlainString(value);
   // Strip tags iteratively to avoid broken markup leftovers
   let prev = '';
   while (s !== prev) {
@@ -17,7 +29,7 @@ export function sanitizeWikiPlain(value: unknown, maxLen = DEFAULT_MAX): string 
   // Drop any remaining angle brackets (CodeQL: incomplete multi-char sanitization).
   s = s.replace(/</g, '').replace(/>/g, '');
   s = s
-    .replace(/[\[\]{}|]/g, '')
+    .replace(/[[\]{}|]/g, '')
     .replace(/[']{2,}/g, "'")
     .replace(/\r?\n/g, ' ')
     .replace(/\s+/g, ' ')
@@ -37,7 +49,7 @@ export function sanitizeWikiLinkText(value: unknown): string {
  */
 export function sanitizeConstructorTemplateName(value: unknown): string {
   const plain = sanitizeWikiPlain(value, 60);
-  const cleaned = plain.replace(/[^\w\s\-]/g, '').replace(/\s+/g, ' ').trim();
+  const cleaned = plain.replace(/[^\w\s-]/g, '').replace(/\s+/g, ' ').trim();
   return cleaned;
 }
 
@@ -47,7 +59,7 @@ export function sanitizeConstructorTemplateName(value: unknown): string {
  * Keeps letters, digits, space, and : . + - ( ) %.
  */
 export function sanitizeWikiTimeOrStatus(value: unknown): string {
-  const s = String(value ?? '')
+  const s = toPlainString(value)
     .replace(/[^A-Za-z0-9 :.+\-()%]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -56,6 +68,6 @@ export function sanitizeWikiTimeOrStatus(value: unknown): string {
 
 /** Car numbers and similar short numeric codes. */
 export function sanitizeWikiNumber(value: unknown): string {
-  const s = String(value ?? '').replace(/[^\dA-Za-z\-]/g, '').slice(0, 8);
+  const s = toPlainString(value).replace(/[^\dA-Za-z-]/g, '').slice(0, 8);
   return s;
 }

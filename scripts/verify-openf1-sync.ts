@@ -7,7 +7,6 @@ import {
   formatOpenF1Time,
   getDriverStandings,
   getOpenF1PracticeSessionResult,
-  getOpenF1QualifyingResult,
   getOpenF1SprintQualifyingResult,
   hasQualifyingSessionTimes,
   matchOpenF1PracticeSession,

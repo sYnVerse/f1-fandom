@@ -195,7 +195,7 @@ function stripCommentsAndBodies(source: SourceText): SourceText {
 
 function areAllNamedSpecifiersTypeOnly(namedBlock: NamedBlock): boolean {
   const parts = namedBlock.split(',').map((p) => p.trim()).filter(Boolean);
-  return parts.length === 0 || parts.every((part) => /^type\s+/.test(part));
+  return parts.every((part) => /^type\s+/.test(part));
 }
 
 function isTypeOnlyImportOrExportClause(clause: ImportClause): boolean {

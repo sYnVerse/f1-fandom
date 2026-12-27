@@ -16,28 +16,28 @@ import {
 import { pendingWikiEditKey, PENDING_WIKI_EDIT_INDEX_KEY } from '../../src/kv-ops';
 
 const mockF1Api = vi.hoisted(() => ({
-  fetchRoundJolpicaData: vi.fn(),
-  getSchedule: vi.fn(),
-  invalidateSeasonStandingsCache: vi.fn(),
-  setActiveSeasonSchedule: vi.fn(),
+  fetchRoundJolpicaData: vi.fn<(...args: any[]) => any>(),
+  getSchedule: vi.fn<(...args: any[]) => any>(),
+  invalidateSeasonStandingsCache: vi.fn<(...args: any[]) => any>(),
+  setActiveSeasonSchedule: vi.fn<(...args: any[]) => any>(),
 }));
 
 const mockWiki = vi.hoisted(() => ({
-  editPage: vi.fn(),
-  editPageWithRetry: vi.fn(),
-  getPageContent: vi.fn(),
-  loginToWiki: vi.fn(),
+  editPage: vi.fn<(...args: any[]) => any>(),
+  editPageWithRetry: vi.fn<(...args: any[]) => any>(),
+  getPageContent: vi.fn<(...args: any[]) => any>(),
+  loginToWiki: vi.fn<(...args: any[]) => any>(),
 }));
 
 const mockDailySummary = vi.hoisted(() => ({
-  checkAndSendDailySummary: vi.fn(),
+  checkAndSendDailySummary: vi.fn<(...args: any[]) => any>(),
 }));
 
 const mockLatestData = vi.hoisted(() => ({
-  syncLatestDataTemplate: vi.fn(),
-  syncLatestNewsEvents: vi.fn(),
-  getRaceStartDate: vi.fn((race: any) => race.FirstPractice?.date ?? race.date),
-  getRaceTimes: vi.fn((race: any) => {
+  syncLatestDataTemplate: vi.fn<(...args: any[]) => any>(),
+  syncLatestNewsEvents: vi.fn<(...args: any[]) => any>(),
+  getRaceStartDate: vi.fn<(race: any) => any>((race: any) => race.FirstPractice?.date ?? race.date),
+  getRaceTimes: vi.fn<(race: any) => { startTime: Date; endTime: Date }>((race: any) => {
     const start = new Date(`${race.FirstPractice?.date ?? race.date}T${race.FirstPractice?.time ?? '00:00:00Z'}`);
     const end = new Date(new Date(`${race.date}T${race.time ?? '12:00:00Z'}`).getTime() + 6 * 60 * 60 * 1000);
     return { startTime: start, endTime: end };
@@ -45,12 +45,12 @@ const mockLatestData = vi.hoisted(() => ({
 }));
 
 const mockStatsCareer = vi.hoisted(() => ({
-  syncCareerStandingsTemplates: vi.fn(),
-  syncStatsTemplates: vi.fn(),
+  syncCareerStandingsTemplates: vi.fn<(...args: any[]) => any>(),
+  syncStatsTemplates: vi.fn<(...args: any[]) => any>(),
 }));
 
 const mockCronGpPage = vi.hoisted(() => ({
-  syncGpPageForRound: vi.fn(),
+  syncGpPageForRound: vi.fn<(...args: any[]) => any>(),
 }));
 
 vi.mock('../../src/f1-api', () => mockF1Api);
@@ -69,11 +69,11 @@ function createMockKv(initial: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(initial));
   return {
     store,
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
-    put: vi.fn(async (key: string, value: string) => {
+    get: vi.fn<(key: string) => Promise<string | null>>(async (key: string) => store.get(key) ?? null),
+    put: vi.fn<(key: string, value: string) => Promise<void>>(async (key: string, value: string) => {
       store.set(key, value);
     }),
-    delete: vi.fn(async (key: string) => {
+    delete: vi.fn<(key: string) => Promise<void>>(async (key: string) => {
       store.delete(key);
     }),
   };

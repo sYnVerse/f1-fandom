@@ -7,7 +7,6 @@ import {
   detectTestDriversFromJolpica,
   resolveTestDriversForRace,
   updateEntryListTableIfNeeded,
-  extractEntryListTable,
   isWeakTestDriverList,
   testDriverEntryCompleteness,
   addTestDriversToCareerResults,

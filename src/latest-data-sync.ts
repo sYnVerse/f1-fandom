@@ -25,7 +25,7 @@ export type LatestDataValues = {
 /** Parse Template:Latest_Data switch values from page wikitext. */
 export function parseLatestDataTemplate(wikitext: string): LatestDataValues | null {
   const numberMatch = wikitext.match(/\|number\s*=\s*(\d+)/i);
-  const gpMatch = wikitext.match(/\|gp[ \t]*=[ \t]*(\[\[[^\[\]\r\n]+\]\])/i);
+  const gpMatch = wikitext.match(/\|gp[ \t]*=[ \t]*(\[\[[^[\]\r\n]+\]\])/i);
   const gpnumberMatch = wikitext.match(/\|gpnumber\s*=\s*(\d+)/i);
   const allPresent = Boolean(numberMatch) && Boolean(gpMatch) && Boolean(gpnumberMatch);
   if (!allPresent) return null;

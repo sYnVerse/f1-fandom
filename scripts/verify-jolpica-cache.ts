@@ -88,7 +88,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   fetchCount++;
   fetchTimestamps.push(Date.now());
   lastFetchInit = init;
-  const url = String(input);
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
   if (url.includes('429-test')) {
     return new Response('throttled', { status: 429, headers: { 'Retry-After': '1' } });
@@ -495,7 +495,7 @@ async function testDriversFallbackUsesSeasonNotRoundWalk() {
   const prev = globalThis.fetch;
   const urls: string[] = [];
   globalThis.fetch = async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     urls.push(url);
     if (url.includes('/2026/10/drivers.json')) {
       return new Response('throttled', { status: 429 });
@@ -548,7 +548,7 @@ async function testConstructorResolutionNeverFansOut() {
   const prev = globalThis.fetch;
   let constructorFanOut = 0;
   globalThis.fetch = async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url.includes('/constructors.json')) {
       constructorFanOut++;
     }
@@ -577,7 +577,7 @@ async function testFetchRoundDerivesDriversFromStandings() {
   const prev = globalThis.fetch;
   const urls: string[] = [];
   globalThis.fetch = async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     urls.push(url);
     if (url.includes('/driverStandings.json')) {
       return new Response(JSON.stringify({

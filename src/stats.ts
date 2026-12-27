@@ -590,7 +590,7 @@ async function fetchLapsLedMap(
       if (leader) lapsLedMap[leader] = (lapsLedMap[leader] || 0) + 1;
     }
   } catch (e) {
-    console.error(`Failed to fetch lap chart for Round ${round}: ${e}`);
+    console.error(`Failed to fetch lap chart for Round ${round}:`, e);
   }
   return lapsLedMap;
 }
@@ -639,7 +639,7 @@ async function readCachedRoundStats(
     if (hasRaceResults(parsed)) return parsed;
     console.warn(`Cached round ${round} stats have no race results (Entries=0). Recomputing...`);
   } catch (e) {
-    console.error(`Failed to parse cached round stats: ${e}`);
+    console.error('Failed to parse cached round stats:', e);
   }
   return null;
 }
@@ -716,7 +716,7 @@ async function readJsonFromKv<T>(kv: any, key: string, label: string): Promise<T
   try {
     return JSON.parse(raw) as T;
   } catch (e) {
-    console.error(`Failed to parse ${label}: ${e}`);
+    console.error(`Failed to parse ${label}:`, e);
     return null;
   }
 }

@@ -6,11 +6,11 @@ function createMockKv(initial: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(initial));
   return {
     store,
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
-    put: vi.fn(async (key: string, value: string) => {
+    get: vi.fn<(key: string) => Promise<string | null>>(async (key: string) => store.get(key) ?? null),
+    put: vi.fn<(key: string, value: string) => Promise<void>>(async (key: string, value: string) => {
       store.set(key, value);
     }),
-    delete: vi.fn(async (key: string) => {
+    delete: vi.fn<(key: string) => Promise<void>>(async (key: string) => {
       store.delete(key);
     }),
   };
@@ -41,7 +41,8 @@ describe('daily-summary', () => {
     await checkAndSendDailySummary(env);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    const payload = JSON.parse(String((fetchSpy.mock.calls[0][1] as RequestInit).body));
+    const rawBody = (fetchSpy.mock.calls[0][1] as RequestInit).body;
+    const payload = JSON.parse(typeof rawBody === 'string' ? rawBody : '');
     expect(payload.subject).toBe('F1 Bot Daily API Summary - 2026-06-15');
     expect(kv.store.get('last_summary_email_sent_date')).toBe('2026-06-15');
   });
@@ -85,7 +86,8 @@ describe('daily-summary', () => {
     await checkAndSendDailySummary({ F1_WIKI_STATE: kv, RESEND_API_KEY: 're_test' });
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const body = JSON.parse(String((fetchSpy.mock.calls[0][1] as RequestInit).body));
+    const rawBody = (fetchSpy.mock.calls[0][1] as RequestInit).body;
+    const body = JSON.parse(typeof rawBody === 'string' ? rawBody : '');
     expect(body.html).toContain('All API calls completed successfully. No failures encountered.');
     expect(body.html).toContain('0% of 1000 free-tier daily limit');
     expect(body.html).toContain('#059669');
@@ -112,7 +114,8 @@ describe('daily-summary', () => {
 
     await checkAndSendDailySummary({ F1_WIKI_STATE: kv, RESEND_API_KEY: 're_test' });
 
-    const body = JSON.parse(String((fetchSpy.mock.calls[0][1] as RequestInit).body));
+    const rawBody = (fetchSpy.mock.calls[0][1] as RequestInit).body;
+    const body = JSON.parse(typeof rawBody === 'string' ? rawBody : '');
     expect(body.html).toContain('Failure Log & Reasons');
     expect(body.html).toContain('HTTP 429 Too Many Requests');
     expect(body.html).toContain('Unknown error');
@@ -138,7 +141,8 @@ describe('daily-summary', () => {
 
     await checkAndSendDailySummary({ F1_WIKI_STATE: kv, RESEND_API_KEY: 're_test' });
 
-    const body = JSON.parse(String((fetchSpy.mock.calls[0][1] as RequestInit).body));
+    const rawBody = (fetchSpy.mock.calls[0][1] as RequestInit).body;
+    const body = JSON.parse(typeof rawBody === 'string' ? rawBody : '');
     expect(body.html).toContain('50% of 1000 free-tier daily limit');
     expect(body.html).toContain('#d97706');
   });

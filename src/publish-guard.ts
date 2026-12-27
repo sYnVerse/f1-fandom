@@ -55,11 +55,11 @@ const ALLOWED_TITLE_PATTERNS: readonly RegExp[] = [
   /^Template:Latest_F1_News(\/.+)?$/,
   /^Template:Team Drivers\/\d{4}$/,
   // Sandbox drafts only (placeholder: User:Username/Sandbox)
-  /^User:[^\/\n]+\/Sandbox$/i,
+  /^User:[^/\n]+\/Sandbox$/i,
 ];
 
 function isAllowedStatsTitle(title: string): boolean {
-  if (!/^Template:Stats\/[A-Za-z0-9 _\-]+$/.test(title)) return false;
+  if (!/^Template:Stats\/[A-Za-z0-9 _-]+$/.test(title)) return false;
   const name = title.slice('Template:Stats/'.length);
   return ALLOWED_STATS_TEMPLATES.has(name);
 }

@@ -15,7 +15,6 @@ import {
   testDriversCacheKey,
   gpPageSectionRequired,
   allRequiredGpPageSectionsSynced,
-  allStatsTemplatesSynced,
   isStatsSyncEnabled,
   requiredStatsTemplateNames,
 } from '../src/sync-kv';

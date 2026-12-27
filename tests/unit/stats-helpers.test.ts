@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RaceResult } from '../../src/f1-api';
 
 const mockF1Api = vi.hoisted(() => ({
-  getConstructorStandings: vi.fn(),
-  getDriverStandings: vi.fn(),
-  getLapChart: vi.fn(),
-  getQualifyingResult: vi.fn(),
-  getRaceResult: vi.fn(),
-  getSchedule: vi.fn(),
+  getConstructorStandings: vi.fn<(...args: any[]) => any>(),
+  getDriverStandings: vi.fn<(...args: any[]) => any>(),
+  getLapChart: vi.fn<(...args: any[]) => any>(),
+  getQualifyingResult: vi.fn<(...args: any[]) => any>(),
+  getRaceResult: vi.fn<(...args: any[]) => any>(),
+  getSchedule: vi.fn<(...args: any[]) => any>(),
 }));
 
 const mockWiki = vi.hoisted(() => ({
-  editPage: vi.fn(),
-  getPageContent: vi.fn(),
+  editPage: vi.fn<(...args: any[]) => any>(),
+  getPageContent: vi.fn<(...args: any[]) => any>(),
 }));
 
 vi.mock('../../src/f1-api', async (importOriginal) => {
@@ -46,11 +46,11 @@ function createMockKv(initial: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(initial));
   return {
     store,
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
-    put: vi.fn(async (key: string, value: string) => {
+    get: vi.fn<(key: string) => Promise<string | null>>(async (key: string) => store.get(key) ?? null),
+    put: vi.fn<(key: string, value: string) => Promise<void>>(async (key: string, value: string) => {
       store.set(key, value);
     }),
-    delete: vi.fn(async (key: string) => {
+    delete: vi.fn<(key: string) => Promise<void>>(async (key: string) => {
       store.delete(key);
     }),
   };
@@ -387,7 +387,7 @@ describe('stats-career-sync helpers', () => {
   });
 
   it('syncCareerResultsTestDrivers skips empty lists and missing templates', async () => {
-    const getSession = vi.fn();
+    const getSession = vi.fn<(...args: any[]) => any>();
     const skippedEmpty = await syncCareerResultsTestDrivers({
       year: 2026,
       raceName: 'Australian Grand Prix',

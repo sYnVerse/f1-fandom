@@ -85,7 +85,7 @@ console.log('PASS: publish text size');
 // --- Stats template names ---
 expectThrow(() => assertAllowedStatsTemplateNames([]), 'empty template array', 400);
 expectThrow(() => assertAllowedStatsTemplateNames('Wins'), 'non-array templates', 400);
-expectThrow(() => assertAllowedStatsTemplateNames(new Array(22).fill('Wins')), 'too many templates', 400);
+expectThrow(() => assertAllowedStatsTemplateNames(Array.from({ length: 22 }, () => 'Wins')), 'too many templates', 400);
 assert(assertAllowedStatsTemplateNames(['Wins', 'Grand Chelems']).length === 2, 'valid template list');
 console.log('PASS: stats template names');
 
