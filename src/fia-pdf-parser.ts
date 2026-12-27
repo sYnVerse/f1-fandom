@@ -1,5 +1,5 @@
 import { extractText, getDocumentProxy } from 'unpdf';
-import { Driver } from './f1-api';
+import type { Driver } from './f1-api';
 
 export interface FiaDriverRow {
   number: string;

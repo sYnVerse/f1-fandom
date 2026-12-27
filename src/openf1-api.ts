@@ -11,10 +11,6 @@ import type {
   PracticeSessionData,
   QualifyingResult,
 } from './f1-api';
-import {
-  getDriversForRaceWithFallback,
-  mapDriverNames,
-} from './f1-api';
 
 export interface OpenF1Session {
   session_key: number;
@@ -62,6 +58,7 @@ export interface OpenF1QualifyingRequest {
   currentDrivers?: DriverStanding[];
   prevDrivers?: DriverStanding[] | null;
   driversForRound?: Driver[];
+  loadDriversForRound?: (year: number, round: number, ctx?: F1ApiContext) => Promise<Driver[]>;
 }
 
 const OPENF1_SESSION_MATCH_WINDOW_DAYS = 4;
@@ -423,7 +420,9 @@ async function mapOpenF1ResultsToQualifying(
   results.sort((a, b) => a.position - b.position);
   const drivers =
     req.driversForRound ??
-    (await getDriversForRaceWithFallback(req.year, req.round, req.ctx).catch(() => []));
+    (req.loadDriversForRound
+      ? await req.loadDriversForRound(req.year, req.round, req.ctx).catch(() => [])
+      : []);
 
   const resolvedDrivers = results.map(r =>
     findDriverByNumber({
@@ -562,7 +561,8 @@ function resolveOpenF1DriverName({ driverNumber, sessionDriver, drivers }: OpenF
 export function convertOpenF1PracticeResults(
   results: OpenF1PracticeSessionResult[],
   sessionDrivers: OpenF1SessionDriver[],
-  drivers: Driver[]
+  drivers: Driver[],
+  mapNames?: (data: Record<string, PracticeSessionData>, drivers: Driver[]) => Record<string, PracticeSessionData>
 ): Record<string, PracticeSessionData> {
   const driverByNumber = new Map(sessionDrivers.map(d => [d.driver_number, d]));
   const parsed: Record<string, PracticeSessionData> = {};
@@ -578,7 +578,7 @@ export function convertOpenF1PracticeResults(
       time: formatOpenF1PracticeTime(result),
     };
   }
-  return mapDriverNames(parsed, drivers);
+  return mapNames ? mapNames(parsed, drivers) : parsed;
 }
 
 export interface OpenF1PracticeRequest {
@@ -588,6 +588,7 @@ export interface OpenF1PracticeRequest {
   sessionNumber: 1 | 2 | 3;
   drivers: Driver[];
   ctx?: F1ApiContext;
+  mapNames?: (data: Record<string, PracticeSessionData>, drivers: Driver[]) => Record<string, PracticeSessionData>;
 }
 
 export async function fetchOpenF1PracticeSession(
@@ -624,5 +625,5 @@ export async function fetchOpenF1PracticeSession(
   }
 
   results.sort((a, b) => a.position - b.position);
-  return convertOpenF1PracticeResults(results, sessionDrivers ?? [], req.drivers);
+  return convertOpenF1PracticeResults(results, sessionDrivers ?? [], req.drivers, req.mapNames);
 }
