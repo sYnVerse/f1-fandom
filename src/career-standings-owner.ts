@@ -4,10 +4,7 @@
  */
 
 /** True when this round owns Career standings sync (latest concluded only). */
-export function isCareerStandingsOwnerRound(
-  round: number,
-  latestConcludedRound: number
-): boolean {
+export function isCareerStandingsOwnerRound(round: number, latestConcludedRound: number): boolean {
   return latestConcludedRound > 0 && round === latestConcludedRound;
 }
 
@@ -39,9 +36,5 @@ export function shouldSyncCareerStandingsForRound(options: {
   if (!isCareerStandingsOwnerRound(options.round, options.latestConcludedRound)) {
     return false;
   }
-  return (
-    options.gpTemplateUpdated ||
-    options.careerStandingsBehind ||
-    options.allowContentRepair
-  );
+  return options.gpTemplateUpdated || options.careerStandingsBehind || options.allowContentRepair;
 }

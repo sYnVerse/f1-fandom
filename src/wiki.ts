@@ -36,7 +36,7 @@ export interface EditPageRetryOptions {
 }
 
 export function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export interface WikiConfig {
@@ -84,13 +84,18 @@ export function resolveAllowedWikiHosts(env?: WikiHostAllowlistEnv): Set<string>
  */
 export function assertAllowedWikiDomain(
   rawDomain: unknown,
-  allowedHosts: ReadonlySet<string>
+  allowedHosts: ReadonlySet<string>,
 ): string {
   try {
     return assertAllowlistedHostname(rawDomain, allowedHosts);
   } catch (e: any) {
     if (e instanceof UrlAllowlistError || e?.name === 'UrlAllowlistError') {
-      throw new WikiDomainError(e.message.replace(/^URL/, 'Wiki domain').replace(/^Value/, 'Wiki domain').replace(/^Host/, 'Wiki domain'));
+      throw new WikiDomainError(
+        e.message
+          .replace(/^URL/, 'Wiki domain')
+          .replace(/^Value/, 'Wiki domain')
+          .replace(/^Host/, 'Wiki domain'),
+      );
     }
     throw e;
   }
@@ -126,7 +131,7 @@ function isRedirectStatus(status: number): boolean {
 async function fetchWithSameHostRedirects(
   url: string,
   init: RequestInit = {},
-  maxRedirects = 3
+  maxRedirects = 3,
 ): Promise<Response> {
   let current = url;
   for (let i = 0; i <= maxRedirects; i++) {
@@ -183,7 +188,8 @@ function buildWikiHeaders(options: {
 
 function extractCookiesFromResponse(res: Response): string {
   if (typeof (res.headers as any).getSetCookie === 'function') {
-    return (res.headers as any).getSetCookie()
+    return (res.headers as any)
+      .getSetCookie()
       .map((c: string) => c.split(';')[0])
       .join('; ');
   }
@@ -197,7 +203,7 @@ async function loggedWikiFetch(
   method: 'GET' | 'POST',
   url: string,
   init: RequestInit,
-  inspectSuccess?: (res: Response) => Promise<{ ok: boolean; reason?: string }>
+  inspectSuccess?: (res: Response) => Promise<{ ok: boolean; reason?: string }>,
 ): Promise<Response> {
   let success = false;
   let errorReason = '';
@@ -234,16 +240,19 @@ async function fetchMediaWikiToken(
   config: WikiConfig,
   apiUrl: string,
   tokenType: 'login' | 'csrf',
-  cookies = ''
+  cookies = '',
 ): Promise<{ token: string; res: Response }> {
   const url = `${apiUrl}?action=query&meta=tokens&type=${tokenType}&format=json`;
   const headers = buildWikiHeaders({ cookies, proxySecret: config.proxySecret });
   const label = tokenType === 'login' ? 'Get Login Token' : 'Get CSRF Token';
   const res = await loggedWikiFetch(config.kvState, label, 'GET', url, { headers });
   const data = await ensureOkJson(res, `Get ${tokenType} token request failed`);
-  const token = tokenType === 'login' ? data?.query?.tokens?.logintoken : data?.query?.tokens?.csrftoken;
+  const token =
+    tokenType === 'login' ? data?.query?.tokens?.logintoken : data?.query?.tokens?.csrftoken;
   if (!token) {
-    throw new Error(`${tokenType === 'login' ? 'Login' : 'CSRF'} token not found in MediaWiki response. Response: ${JSON.stringify(data)}`);
+    throw new Error(
+      `${tokenType === 'login' ? 'Login' : 'CSRF'} token not found in MediaWiki response. Response: ${JSON.stringify(data)}`,
+    );
   }
   return { token, res };
 }
@@ -263,7 +272,7 @@ async function submitBotCredentials(
   config: WikiConfig,
   apiUrl: string,
   loginToken: string,
-  cookies: string
+  cookies: string,
 ): Promise<Response> {
   const body = new URLSearchParams({
     action: 'login',
@@ -285,7 +294,7 @@ async function submitBotCredentials(
     'POST',
     apiUrl,
     { method: 'POST', headers, body },
-    async cloned => inspectLoginResponseData(await cloned.json())
+    async (cloned) => inspectLoginResponseData(await cloned.json()),
   );
 
   const loginData = await ensureOkJson(res, 'Bot credentials submission failed');
@@ -324,7 +333,7 @@ export interface WikiPageContent {
 
 function extractFirstRevisionContent(page: any): string {
   const revisions = page?.revisions;
-  return Array.isArray(revisions) ? (revisions[0]?.['*'] || '') : '';
+  return Array.isArray(revisions) ? revisions[0]?.['*'] || '' : '';
 }
 
 function parsePageContentResponse(data: any): WikiPageContent {
@@ -346,7 +355,7 @@ export async function getPageContent(
   cookies?: string,
   apiEndpoint?: string,
   proxySecret?: string,
-  _kvState?: any
+  _kvState?: any,
 ): Promise<WikiPageContent> {
   const apiUrl = getApiUrl(domain, apiEndpoint);
   const params = new URLSearchParams({
@@ -369,7 +378,7 @@ function formatEditSummary(summary: string): string {
 async function recordEditAttemptOutcome(
   kvState: any,
   title: string,
-  succeeded: boolean
+  succeeded: boolean,
 ): Promise<void> {
   if (!kvState) return;
   if (succeeded) {
@@ -414,9 +423,9 @@ export async function editPage(
   title: string,
   text: string,
   summary: string,
-  apiEndpoint?: string
+  apiEndpoint?: string,
 ): Promise<void> {
-  if (session.kvState && await isEditBlocked(session.kvState, title)) {
+  if (session.kvState && (await isEditBlocked(session.kvState, title))) {
     throw new EditBlockedError(title, MAX_EDIT_FAILURES);
   }
 
@@ -444,7 +453,7 @@ export async function editPage(
       'POST',
       apiUrl,
       { method: 'POST', headers, body },
-      async cloned => inspectEditResponseData(await cloned.json())
+      async (cloned) => inspectEditResponseData(await cloned.json()),
     );
     assertEditSucceeded(await ensureOkJson(res, 'Edit page request failed'));
     succeeded = true;
@@ -470,9 +479,18 @@ async function persistDeferredWikiEdit(payload: DeferredEditPayload): Promise<vo
   await clearEditFailures(payload.session.kvState, payload.title);
 }
 
-async function tryEditOnce(payload: DeferredEditPayload): Promise<{ ok: true } | { ok: false; error: any }> {
+async function tryEditOnce(
+  payload: DeferredEditPayload,
+): Promise<{ ok: true } | { ok: false; error: any }> {
   try {
-    await editPage(payload.domain, payload.session, payload.title, payload.text, payload.summary, payload.apiEndpoint);
+    await editPage(
+      payload.domain,
+      payload.session,
+      payload.title,
+      payload.text,
+      payload.summary,
+      payload.apiEndpoint,
+    );
     return { ok: true };
   } catch (error: any) {
     if (error instanceof EditBlockedError) throw error;
@@ -480,7 +498,10 @@ async function tryEditOnce(payload: DeferredEditPayload): Promise<{ ok: true } |
   }
 }
 
-async function handleExhaustedEditRetry(payload: DeferredEditPayload, error: any): Promise<WikiEditResult> {
+async function handleExhaustedEditRetry(
+  payload: DeferredEditPayload,
+  error: any,
+): Promise<WikiEditResult> {
   console.error(`Edit failed again for "${payload.title}" (${error?.message || error}).`);
   const persistOnFailure = payload.options?.persistOnFailure ?? Boolean(payload.session.kvState);
   if (persistOnFailure && payload.session.kvState) {
@@ -496,7 +517,9 @@ async function runEditWithSingleRetry(payload: DeferredEditPayload): Promise<Wik
 
   const delayMs = payload.options?.retryDelayMs ?? WIKI_EDIT_RETRY_DELAY_MS;
   const firstMsg = first.error?.message || first.error;
-  console.warn(`Edit failed for "${payload.title}" (${firstMsg}). Retrying in ${delayMs / 1000}s...`);
+  console.warn(
+    `Edit failed for "${payload.title}" (${firstMsg}). Retrying in ${delayMs / 1000}s...`,
+  );
   await sleep(delayMs);
 
   const second = await tryEditOnce(payload);
@@ -514,12 +537,16 @@ export async function editPageWithRetry(
   text: string,
   summary: string,
   apiEndpoint?: string,
-  options?: EditPageRetryOptions
+  options?: EditPageRetryOptions,
 ): Promise<WikiEditResult> {
   return runEditWithSingleRetry({ domain, session, title, text, summary, apiEndpoint, options });
 }
 
-export function replaceSectionWikitext(fullText: string, header: string, newContent: string): string {
+export function replaceSectionWikitext(
+  fullText: string,
+  header: string,
+  newContent: string,
+): string {
   const cleanHeader = header.trim();
   const strippedContent = stripLeadingHeadingFromContent(newContent);
   const lines = splitLines(fullText);
@@ -567,4 +594,3 @@ export function isSectionEmptyOrPlaceholder(sectionContent: string): boolean {
     .toLowerCase();
   return text === '' || text === 'tba' || text === 'tbd';
 }
-

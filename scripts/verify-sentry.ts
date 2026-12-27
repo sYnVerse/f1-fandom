@@ -26,12 +26,12 @@ assert.deepEqual(optsOff.dataCollection, {
 // 3. URL query & hash stripping
 assert.equal(
   stripUrlQueryAndHash('https://f1.example/api?token=abc&foo=bar#frag'),
-  'https://f1.example/api'
+  'https://f1.example/api',
 );
 
 // 4. Text scrubbing
 const scrubbed = scrubSensitiveText(
-  'Bot failed Bearer secret-tok at https://f1.example/api?lgpassword=pw lgtoken=tok alice@example.com'
+  'Bot failed Bearer secret-tok at https://f1.example/api?lgpassword=pw lgtoken=tok alice@example.com',
 );
 assert.equal(scrubbed.includes('secret-tok'), false);
 assert.equal(scrubbed.includes('lgpassword=pw'), false);
@@ -64,7 +64,7 @@ const event = optsOn.beforeSend(
       ok_flag: true,
     },
   },
-  {}
+  {},
 );
 assert.ok(event && !(event instanceof Promise));
 assert.equal(event.user, undefined);

@@ -2,12 +2,17 @@
   "name": "f1-wiki-automator",
   "version": "1.0.0",
   "description": "Cloudflare Worker application to automate F1 fandom wiki page management",
+  "license": "AGPL-3.0-or-later",
   "main": "src/index.ts",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "deploy:sentry": "node scripts/upload-sentry-sourcemaps.mjs",
     "build": "tsc --noEmit",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
     "test:vitest": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:unit": "tsx scripts/run-unit-tests.ts",
@@ -16,19 +21,21 @@
     "test": "npm run build && npm run test:vitest && npm run test:unit",
     "test:all": "npm test && npm run test:e2e"
   },
+  "dependencies": {
+    "@sentry/cloudflare": "^11.29.0",
+    "unpdf": "^3.0.0"
+  },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
     "@playwright/test": "^1.66.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "sentry": "^0.51.0",
     "tsx": "^4.23.16",
     "typescript": "^7.0.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"
-  },
-  "dependencies": {
-    "@sentry/cloudflare": "^11.29.0",
-    "unpdf": "^3.0.0"
-  },
-  "license": "AGPL-3.0-or-later"
+  }
 }

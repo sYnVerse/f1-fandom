@@ -2,11 +2,7 @@
  * Verifies legacy gp_updated key no longer blocks per-section infobox retries.
  * Run: npx tsx scripts/verify-legacy-kv.ts
  */
-import {
-  getGpPageSectionSyncState,
-  gpPageSectionKey,
-  legacyGpUpdatedKey,
-} from '../src/sync-kv';
+import { getGpPageSectionSyncState, gpPageSectionKey, legacyGpUpdatedKey } from '../src/sync-kv';
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
@@ -28,4 +24,4 @@ async function main() {
   console.log('verify-legacy-kv: all assertions passed');
 }
 
-main();
+void main();

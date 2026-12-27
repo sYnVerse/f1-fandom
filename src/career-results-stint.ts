@@ -68,14 +68,10 @@ function formatClassifiedPosition(r: RaceResult, isSprint: boolean): string {
   return posVal <= pointsCutoff ? `{{${label}}}` : label;
 }
 
-export function formatRaceResultValue(
-  r: RaceResult,
-  options?: { isSprint?: boolean }
-): string {
+export function formatRaceResultValue(r: RaceResult, options?: { isSprint?: boolean }): string {
   const posText = r.positionText || r.position;
   const base =
-    SPECIAL_RESULT_TEMPLATES[posText] ??
-    formatClassifiedPosition(r, Boolean(options?.isSprint));
+    SPECIAL_RESULT_TEMPLATES[posText] ?? formatClassifiedPosition(r, Boolean(options?.isSprint));
   return r.grid === '1' ? `${base}{{Pole}}` : base;
 }
 
@@ -103,7 +99,7 @@ function getRaceConstructorId(r: RaceResult): string | null {
 export function buildStintSwitchKey(
   registry: TeamDriversRegistry | null,
   driverId: string,
-  racedConstructorId: string
+  racedConstructorId: string,
 ): string {
   const canonical = driverIdToWikiName[driverId];
   if (!canonical) return '';
@@ -124,11 +120,14 @@ export function buildStintSwitchKey(
 }
 
 function parseSwitchKeyNames(switchKey: string): string[] {
-  return switchKey.split('|').map(s => s.trim()).filter(Boolean);
+  return switchKey
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function switchKeysOverlap(a: string, b: string): boolean {
-  const setA = new Set(parseSwitchKeyNames(a).map(n => normalizeName(n)));
+  const setA = new Set(parseSwitchKeyNames(a).map((n) => normalizeName(n)));
   for (const name of parseSwitchKeyNames(b)) {
     if (setA.has(normalizeName(name))) return true;
   }
@@ -161,10 +160,10 @@ export function parseCareerResultsSwitchRows(wikitext: string): Map<string, Care
 
 function serializeCareerResultsRows(
   rows: Map<string, CareerResultsRow>,
-  categoryLine: string
+  categoryLine: string,
 ): string {
   const keys = Array.from(rows.keys());
-  const maxKeyLen = Math.max(...keys.map(k => k.length), PAD_WIDTH);
+  const maxKeyLen = Math.max(...keys.map((k) => k.length), PAD_WIDTH);
 
   let wikitext = '{{#switch:{{{1}}}\n';
   for (const key of keys) {
@@ -190,7 +189,7 @@ function removeSupersededCanonicalRows(merged: Map<string, CareerResultsRow>): v
   for (const key of Array.from(merged.keys())) {
     if (key.includes('|')) continue;
     const canonical = key.trim();
-    const superseded = Array.from(merged.keys()).some(other => {
+    const superseded = Array.from(merged.keys()).some((other) => {
       if (!other.includes('|')) return false;
       const parts = parseSwitchKeyNames(other);
       return parts.length > 0 && normalizeName(parts[0]) === normalizeName(canonical);
@@ -203,7 +202,7 @@ function removeSupersededCanonicalRows(merged: Map<string, CareerResultsRow>): v
 
 function findExistingRowByKeyOrOverlap(
   existing: Map<string, CareerResultsRow>,
-  key: string
+  key: string,
 ): CareerResultsRow | undefined {
   const exact = existing.get(key);
   if (exact) return exact;
@@ -216,7 +215,7 @@ function findExistingRowByKeyOrOverlap(
 function chooseMergedRow(
   key: string,
   genRow: CareerResultsRow,
-  existingRow: CareerResultsRow | undefined
+  existingRow: CareerResultsRow | undefined,
 ): CareerResultsRow {
   if (existingRow?.isManual) {
     return { ...existingRow, switchKey: key };
@@ -233,11 +232,11 @@ function chooseMergedRow(
 
 function preserveUnmatchedManualRows(
   existing: Map<string, CareerResultsRow>,
-  merged: Map<string, CareerResultsRow>
+  merged: Map<string, CareerResultsRow>,
 ): void {
   for (const [exKey, exRow] of existing) {
     if (!exRow.isManual) continue;
-    const already = Array.from(merged.keys()).some(k => switchKeysOverlap(k, exKey));
+    const already = Array.from(merged.keys()).some((k) => switchKeysOverlap(k, exKey));
     if (!already) merged.set(exKey, exRow);
   }
 }
@@ -245,7 +244,7 @@ function preserveUnmatchedManualRows(
 function isPlainRowMatchingAlias(
   existing: Map<string, CareerResultsRow>,
   genKey: string,
-  genRow: CareerResultsRow
+  genRow: CareerResultsRow,
 ): boolean {
   if (!genKey.includes('|') || !genRow.value.trim()) return false;
   const canonical = parseSwitchKeyNames(genKey)[0];
@@ -257,7 +256,7 @@ function isPlainRowMatchingAlias(
 /** True when wiki still has a plain driver row that should be a pipe-alias stint key. */
 export function gpTemplateNeedsStintAliasUpgrade(
   existingWikitext: string,
-  generatedWikitext: string
+  generatedWikitext: string,
 ): boolean {
   const existing = parseCareerResultsSwitchRows(existingWikitext);
   const generated = parseCareerResultsSwitchRows(generatedWikitext);
@@ -274,7 +273,7 @@ export function sprintTemplateNeedsPositionFormatFix(wikitext: string): boolean 
 
 export function mergeCareerResultsGpTemplate(
   existingWikitext: string,
-  generatedWikitext: string
+  generatedWikitext: string,
 ): { wikitext: string; changed: boolean } {
   const existing = parseCareerResultsSwitchRows(existingWikitext);
   const generated = parseCareerResultsSwitchRows(generatedWikitext);
@@ -303,7 +302,7 @@ interface ResultRowBuildContext {
 function resolveRosterSwitchKey(
   wikiName: string,
   driverId: string | null,
-  registry: TeamDriversRegistry | null
+  registry: TeamDriversRegistry | null,
 ): string {
   if (!driverId || !registry) return wikiName;
   const rosterConstructor = DRIVER_TO_CONSTRUCTOR_2026[driverId];
@@ -342,7 +341,7 @@ function addBlankRosterRows(ctx: ResultRowBuildContext): void {
 
 function shouldAddFillInResult(
   canonical: string | undefined,
-  raceDriverNames: Set<string>
+  raceDriverNames: Set<string>,
 ): canonical is string {
   return Boolean(canonical && !raceDriverNames.has(normalizeName(canonical)));
 }
@@ -370,7 +369,7 @@ function addFillInResultRows(ctx: ResultRowBuildContext, results: RaceResult[]):
 function isUniqueTestDriverName(
   trimmed: string,
   raceDriverNames: Set<string>,
-  seen: Set<string>
+  seen: Set<string>,
 ): boolean {
   if (!trimmed) return false;
   if (raceDriverNames.has(normalizeName(trimmed))) return false;
@@ -387,17 +386,20 @@ function addTestDriverRows(ctx: ResultRowBuildContext, testDriverNames: string[]
   }
 }
 
-function findStintRowKeysForDriver(rowMap: Map<string, CareerResultsRow>, wikiName: string): string[] {
+function findStintRowKeysForDriver(
+  rowMap: Map<string, CareerResultsRow>,
+  wikiName: string,
+): string[] {
   const target = normalizeName(wikiName);
   return Array.from(rowMap.keys()).filter(
-    key => key.includes('|') && key.split('|').some(p => normalizeName(p) === target)
+    (key) => key.includes('|') && key.split('|').some((p) => normalizeName(p) === target),
   );
 }
 
 function addOrderedDriverKeys(
   ctx: ResultRowBuildContext,
   wikiName: string,
-  addKey: (key: string) => void
+  addKey: (key: string) => void,
 ): void {
   const driverId = wikiNameToDriverId(wikiName);
   if (driverId && ctx.driversWithStintRows.has(driverId)) {
@@ -426,12 +428,12 @@ export function generateStintAwareWikiResultsText(
   results: RaceResult[],
   registry: TeamDriversRegistry | null,
   testDriverNames: string[] = [],
-  isSprint = false
+  isSprint = false,
 ): string {
   const ctx: ResultRowBuildContext = {
     rowMap: new Map<string, CareerResultsRow>(),
     driversWithStintRows: new Set<string>(),
-    raceDriverNames: new Set(WIKI_DRIVER_LIST.map(n => normalizeName(n))),
+    raceDriverNames: new Set(WIKI_DRIVER_LIST.map((n) => normalizeName(n))),
     registry,
     isSprint,
   };
@@ -442,13 +444,16 @@ export function generateStintAwareWikiResultsText(
   addTestDriverRows(ctx, testDriverNames);
 
   const orderedRows = orderCareerResultsRows(ctx);
-  return serializeCareerResultsRows(orderedRows, '}}<noinclude>[[Category:2026 Results Templates]]</noinclude>');
+  return serializeCareerResultsRows(
+    orderedRows,
+    '}}<noinclude>[[Category:2026 Results Templates]]</noinclude>',
+  );
 }
 
 /** Sum race points per (driverId, constructorId) across completed rounds. */
 export function computeStintPointsFromRaces(
   raceResults: RaceResult[],
-  registry: TeamDriversRegistry
+  registry: TeamDriversRegistry,
 ): Map<string, number> {
   const sums = new Map<string, number>();
 
@@ -481,7 +486,7 @@ interface StintPointsAccumulator {
 
 function assignDriverStintPoints(driverId: string, acc: StintPointsAccumulator): void {
   const entries = acc.registry.stintsByDriverId.get(driverId) ?? [];
-  const numbered = entries.filter(e => e.stintWikiName !== e.canonicalWikiName);
+  const numbered = entries.filter((e) => e.stintWikiName !== e.canonicalWikiName);
   if (numbered.length === 0) return;
 
   const rosterConstructor = DRIVER_TO_CONSTRUCTOR_2026[driverId];
@@ -495,9 +500,13 @@ function assignDriverStintPoints(driverId: string, acc: StintPointsAccumulator):
     crossTeamTotal += pts;
   }
 
-  const homeEntry = numbered.find(e => rosterConstructor && e.constructorId === rosterConstructor);
+  const homeEntry = numbered.find(
+    (e) => rosterConstructor && e.constructorId === rosterConstructor,
+  );
   if (homeEntry) {
-    acc.stintRows[homeEntry.stintWikiName] = formatPointsValue(Math.max(0, canonicalTotal - crossTeamTotal));
+    acc.stintRows[homeEntry.stintWikiName] = formatPointsValue(
+      Math.max(0, canonicalTotal - crossTeamTotal),
+    );
   }
 }
 
@@ -505,19 +514,19 @@ function assignDriverStintPoints(driverId: string, acc: StintPointsAccumulator):
 export function buildStintPointsExtras(
   standings: DriverStanding[],
   registry: TeamDriversRegistry,
-  raceResults: RaceResult[]
+  raceResults: RaceResult[],
 ): StintPointsExtras {
   const acc: StintPointsAccumulator = {
     registry,
-    standingPoints: new Map(standings.map(s => [s.Driver.driverId, parseFloat(s.points) || 0])),
+    standingPoints: new Map(standings.map((s) => [s.Driver.driverId, parseFloat(s.points) || 0])),
     stintSums: computeStintPointsFromRaces(raceResults, registry),
     stintRows: {},
   };
 
   const driversWithStints = new Set(
     registry.stints
-      .filter(s => s.driverId && s.stintWikiName !== s.canonicalWikiName)
-      .map(s => s.driverId as string)
+      .filter((s) => s.driverId && s.stintWikiName !== s.canonicalWikiName)
+      .map((s) => s.driverId as string),
   );
   for (const driverId of driversWithStints) {
     assignDriverStintPoints(driverId, acc);
@@ -525,7 +534,10 @@ export function buildStintPointsExtras(
 
   // Include zero-point stint slots referenced in Team Drivers (e.g. Tsunoda).
   for (const entry of registry.stints) {
-    if (entry.stintWikiName !== entry.canonicalWikiName && !(entry.stintWikiName in acc.stintRows)) {
+    if (
+      entry.stintWikiName !== entry.canonicalWikiName &&
+      !(entry.stintWikiName in acc.stintRows)
+    ) {
       acc.stintRows[entry.stintWikiName] = '0';
     }
   }
@@ -538,7 +550,11 @@ function formatPointsValue(n: number): string {
   return String(n);
 }
 
-function getDriverWikiName(driver: { driverId: string; givenName: string; familyName: string }): string {
+function getDriverWikiName(driver: {
+  driverId: string;
+  givenName: string;
+  familyName: string;
+}): string {
   const customMap: Record<string, string> = {
     sainz: 'Carlos Sainz, Jr.',
     bottas: 'Valtteri Bottas',
@@ -561,9 +577,9 @@ function sortPointsKeys(keys: string[], standingsOrder: string[]): string[] {
 function serializePointsRows(
   merged: Map<string, CareerResultsRow>,
   keys: string[],
-  categoryLine: string
+  categoryLine: string,
 ): string {
-  const maxLen = Math.max(...keys.map(k => k.length), 1);
+  const maxLen = Math.max(...keys.map((k) => k.length), 1);
   let wikitext = '{{#switch:{{{1}}}\n';
   for (const key of keys) {
     const row = merged.get(key)!;
@@ -582,7 +598,7 @@ function resolvePointsCategoryLine(existingWikitext: string): string {
 
 function mergeGeneratedPointsRows(
   existing: Map<string, CareerResultsRow>,
-  generatedRows: Map<string, string>
+  generatedRows: Map<string, string>,
 ): Map<string, CareerResultsRow> {
   const merged = new Map<string, CareerResultsRow>();
   for (const [key, value] of generatedRows) {
@@ -601,7 +617,7 @@ function mergeGeneratedPointsRows(
 export function mergeCareerPointsWikitext(
   existingWikitext: string,
   generatedRows: Map<string, string>,
-  standingsOrder: string[] = []
+  standingsOrder: string[] = [],
 ): { wikitext: string; changed: boolean } {
   const existing = parseCareerResultsSwitchRows(existingWikitext);
   const merged = mergeGeneratedPointsRows(existing, generatedRows);
@@ -618,7 +634,7 @@ function isExtraPointsKey(key: string): boolean {
 export function buildCareerPointsRows(
   standings: DriverStanding[],
   registry: TeamDriversRegistry | null,
-  raceResults: RaceResult[]
+  raceResults: RaceResult[],
 ): Map<string, string> {
   const rows = new Map<string, string>();
 

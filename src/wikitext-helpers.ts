@@ -1,8 +1,5 @@
 import { DRIVER_TO_CONSTRUCTOR_2026 } from './season-roster-2026';
-import {
-  sanitizeConstructorTemplateName,
-  sanitizeWikiPlain,
-} from './wikitext-sanitize';
+import { sanitizeConstructorTemplateName, sanitizeWikiPlain } from './wikitext-sanitize';
 
 const FLAGS: Record<string, string> = {
   British: '{{GBR}}',
@@ -79,7 +76,7 @@ function isMissingConstructor({ id, name }: ConstructorDescriptor): boolean {
 
 export function getTeamTemplate(
   constructorId: ConstructorId,
-  constructorName: ConstructorName
+  constructorName: ConstructorName,
 ): WikiTemplate {
   const id = String(constructorId || '').toLowerCase();
   if (CONSTRUCTORS[id]) return CONSTRUCTORS[id];
@@ -97,7 +94,7 @@ export function isUsableTeamTemplate(template: WikiTemplate | undefined | null):
 /** Resolve a driver's team wikitext, preferring valid quali data then the season roster map. */
 export function resolveDriverTeamTemplate(
   driverId: DriverId,
-  qualiTeamMap: QualiTeamMap
+  qualiTeamMap: QualiTeamMap,
 ): WikiTemplate {
   const fromQuali = qualiTeamMap[driverId];
   if (isUsableTeamTemplate(fromQuali)) return fromQuali;
@@ -114,7 +111,7 @@ export function parseSeconds(value: LapTimeText): number {
 // Convert time differential (e.g. +0.087s) to absolute based on a base time
 export function convertTimeDifferentialToAbsolute(
   baseTime: LapTimeText,
-  differential: TimeDifferential
+  differential: TimeDifferential,
 ): LapTimeText {
   if (!differential || !baseTime) return differential;
   const diffSeconds = parseFloat(differential.replace('+', '').replace('s', '').trim());

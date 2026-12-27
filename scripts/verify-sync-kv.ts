@@ -15,7 +15,6 @@ import {
   testDriversCacheKey,
   gpPageSectionRequired,
   allRequiredGpPageSectionsSynced,
-  allStatsTemplatesSynced,
   isStatsSyncEnabled,
   requiredStatsTemplateNames,
 } from '../src/sync-kv';
@@ -28,48 +27,43 @@ function assert(condition: boolean, message: string): void {
 
 assert(
   gpCareerTemplateKey(7) === '2026_round_7_gp_career_template_synced',
-  'GP career template key'
+  'GP career template key',
 );
 assert(
   gpCareerTemplateKey(7) !== legacyGpUpdatedKey(7),
-  'GP career template key must differ from legacy gp_updated key'
+  'GP career template key must differ from legacy gp_updated key',
 );
 assert(
   sprintCareerTemplateKey(7) === '2026_round_7_sprint_career_template_synced',
-  'Sprint career template key'
+  'Sprint career template key',
 );
 assert(
   statsTemplateKey(7, 'Grand Chelems') === '2026_round_7_stats_grand_chelems_synced',
-  'Stats template key slug'
+  'Stats template key slug',
 );
-assert(
-  testDriversCacheKey(11) === '2026_round_11_test_drivers_cache',
-  'Test drivers cache key'
-);
+assert(testDriversCacheKey(11) === '2026_round_11_test_drivers_cache', 'Test drivers cache key');
 assert(
   careerStandingsKey('points') === '2026_career_standings_points_synced',
-  'Career points standings key'
+  'Career points standings key',
 );
 assert(
   careerStandingsRoundKey() === '2026_career_standings_source_round',
-  'Career standings source round key'
+  'Career standings source round key',
 );
 assert(
   gpPageSectionKey(7, 'race_results') === '2026_round_7_gp_page_race_results_synced',
-  'GP page section key'
+  'GP page section key',
 );
 assert(
-  gpPageSectionKey(7, 'practice_results_fp1') === '2026_round_7_gp_page_practice_results_fp1_synced',
-  'Practice FP1 section key'
+  gpPageSectionKey(7, 'practice_results_fp1') ===
+    '2026_round_7_gp_page_practice_results_fp1_synced',
+  'Practice FP1 section key',
 );
 assert(
   gpPageSectionKey(7, 'fp3_report') === '2026_round_7_gp_page_fp3_report_synced',
-  'FP3 report section key'
+  'FP3 report section key',
 );
-assert(
-  latestDataKey(10) === '2026_round_10_latest_data_synced',
-  'Latest_Data per-round key'
-);
+assert(latestDataKey(10) === '2026_round_10_latest_data_synced', 'Latest_Data per-round key');
 
 const fpOnlyTiming = {
   hasSprint: false,
@@ -80,11 +74,17 @@ const fpOnlyTiming = {
   isFp2Concluded: false,
   isFp3Concluded: false,
 };
-assert(gpPageSectionRequired('practice_results_fp1', fpOnlyTiming), 'FP1 practice required when concluded');
-assert(!gpPageSectionRequired('practice_results_fp2', fpOnlyTiming), 'FP2 not required before conclusion');
+assert(
+  gpPageSectionRequired('practice_results_fp1', fpOnlyTiming),
+  'FP1 practice required when concluded',
+);
+assert(
+  !gpPageSectionRequired('practice_results_fp2', fpOnlyTiming),
+  'FP2 not required before conclusion',
+);
 assert(
   !gpPageSectionRequired('fp2_report', { ...fpOnlyTiming, hasSprint: true, isFp2Concluded: true }),
-  'FP2 report not required on sprint weekend'
+  'FP2 report not required on sprint weekend',
 );
 
 const timing = {
@@ -98,12 +98,30 @@ const timing = {
   isSprintQualiConcluded: true,
 };
 
-assert(gpPageSectionRequired('sprint_results', timing), 'Sprint results required on sprint weekend');
-assert(!gpPageSectionRequired('sprint_results', { ...timing, hasSprint: false }), 'No sprint results without sprint');
-assert(gpPageSectionRequired('sprint_qualifying', timing), 'Sprint qualifying results required on sprint weekend when concluded');
-assert(gpPageSectionRequired('sprint_qualifying_report', timing), 'Sprint qualifying report required on sprint weekend when concluded');
-assert(!gpPageSectionRequired('sprint_qualifying', { ...timing, isSprintQualiConcluded: false }), 'Sprint qualifying results not required before conclusion');
-assert(!gpPageSectionRequired('sprint_qualifying_report', { ...timing, isSprintQualiConcluded: false }), 'Sprint qualifying report not required before conclusion');
+assert(
+  gpPageSectionRequired('sprint_results', timing),
+  'Sprint results required on sprint weekend',
+);
+assert(
+  !gpPageSectionRequired('sprint_results', { ...timing, hasSprint: false }),
+  'No sprint results without sprint',
+);
+assert(
+  gpPageSectionRequired('sprint_qualifying', timing),
+  'Sprint qualifying results required on sprint weekend when concluded',
+);
+assert(
+  gpPageSectionRequired('sprint_qualifying_report', timing),
+  'Sprint qualifying report required on sprint weekend when concluded',
+);
+assert(
+  !gpPageSectionRequired('sprint_qualifying', { ...timing, isSprintQualiConcluded: false }),
+  'Sprint qualifying results not required before conclusion',
+);
+assert(
+  !gpPageSectionRequired('sprint_qualifying_report', { ...timing, isSprintQualiConcluded: false }),
+  'Sprint qualifying report not required before conclusion',
+);
 
 const allSynced = allRequiredGpPageSectionsSynced(
   {
@@ -129,7 +147,7 @@ const allSynced = allRequiredGpPageSectionsSynced(
     fp3_report: true,
     entry_list: true,
   },
-  timing
+  timing,
 );
 assert(allSynced, 'All GP page sections synced when every flag is true');
 
@@ -160,13 +178,16 @@ async function testClearCareerStandingsSynced() {
   await clearCareerStandingsSynced(kv);
   assert(store.get(careerStandingsKey('points')) === undefined, 'points flag cleared');
   assert(store.get(careerStandingsKey('position')) === undefined, 'position flag cleared');
-  assert(store.get(careerStandingsKey('team_position')) === undefined, 'team_position flag cleared');
+  assert(
+    store.get(careerStandingsKey('team_position')) === undefined,
+    'team_position flag cleared',
+  );
   console.log('PASS: clearCareerStandingsSynced');
 }
 
 testClearCareerStandingsSynced()
   .then(() => console.log('verify-sync-kv: all assertions passed'))
-  .catch(err => {
+  .catch((err) => {
     console.error('FAIL:', err.message);
     process.exit(1);
   });

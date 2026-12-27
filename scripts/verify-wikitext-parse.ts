@@ -32,7 +32,7 @@ duplicate section
 const replaced = replaceSectionWikitext(
   samplePage,
   '=== Qualifying Results ===',
-  '=== Qualifying Results ===\nNew quali table\n'
+  '=== Qualifying Results ===\nNew quali table\n',
 );
 assert(replaced.includes('{{GER}} {{Mercedes-CON}}') === false, 'Old content should be replaced');
 assert(replaced.includes('New quali table'), 'New content should be present');
@@ -41,7 +41,10 @@ assert(replaced.includes('== Standings =='), 'Next section should remain');
 
 // 2. getSectionContent reads full section including templates
 const section = getSectionContent(samplePage, '=== Qualifying Results ===');
-assert(section.includes('{{GER}} {{Mercedes-CON}}'), `Section should include templates, got: ${section}`);
+assert(
+  section.includes('{{GER}} {{Mercedes-CON}}'),
+  `Section should include templates, got: ${section}`,
+);
 
 // 3. findBestHeader without dynamic regex on full page
 const header = findBestHeader({
@@ -56,12 +59,13 @@ assert(isSectionEmptyOrPlaceholder('{{Weather|{{GER}} temp}}'), 'Template-only s
 assert(!isSectionEmptyOrPlaceholder('Actual race report text here'), 'Text section is not empty');
 
 // 5. parsePipeParamLine handles template values with }}
-const line = '| Lewis Hamilton                  = {{#expr: 100 + {{Career Results/Points/2026|{{{1}}}}} }}';
+const line =
+  '| Lewis Hamilton                  = {{#expr: 100 + {{Career Results/Points/2026|{{{1}}}}} }}';
 const parsed = parsePipeParamLine(line);
 assert(parsed !== null, 'Should parse stats line');
 assert(
   parsed!.value.includes('Career Results/Points/2026'),
-  `Value should be complete template expression, got: ${parsed!.value}`
+  `Value should be complete template expression, got: ${parsed!.value}`,
 );
 assert(normalizeName(parsed!.name) === normalizeName('Lewis Hamilton'), 'Name should parse');
 

@@ -1025,7 +1025,7 @@ export const frontendHtml = `<!DOCTYPE html>
         f1Schedule.forEach(race => {
           const opt = document.createElement('option');
           opt.value = race.round;
-          opt.textContent = \`Round \${race.round}: \${race.raceName} (\&nbsp;\${race.Circuit.Location.locality}, \${race.Circuit.Location.country})\`.replace('&nbsp;', '');
+          opt.textContent = \`Round \${race.round}: \${race.raceName} (&nbsp;\${race.Circuit.Location.locality}, \${race.Circuit.Location.country})\`.replace('&nbsp;', '');
           dropdown.appendChild(opt);
         });
 

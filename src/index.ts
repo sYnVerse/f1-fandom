@@ -53,7 +53,9 @@ export default Sentry.withSentry(createSentryOptions, {
       console.log(`Scheduled sync trigger fired! Trigger: ${cronTrigger || 'manual/unknown'}`);
 
       if (!env.WIKI_BOT_USERNAME || !env.WIKI_BOT_PASSWORD) {
-        console.error('Sync cancelled: Bot credentials (WIKI_BOT_USERNAME or WIKI_BOT_PASSWORD) not found in secrets.');
+        console.error(
+          'Sync cancelled: Bot credentials (WIKI_BOT_USERNAME or WIKI_BOT_PASSWORD) not found in secrets.',
+        );
         return;
       }
       if (cronTrigger === '*/21 * * * *' && new Date().getUTCMinutes() === 0) {

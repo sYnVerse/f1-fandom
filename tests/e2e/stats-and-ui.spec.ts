@@ -19,7 +19,9 @@ test.describe('Wiki Stats panel, console logs, and responsive layout', () => {
     expect(previewCalled).toBe(false);
   });
 
-  test('previews stats (verified), toggles wikitext, refreshes cache, and deploys selected templates', async ({ page }) => {
+  test('previews stats (verified), toggles wikitext, refreshes cache, and deploys selected templates', async ({
+    page,
+  }) => {
     const previewUrls: string[] = [];
     let deployBody: any = null;
     await mockDashboardApis(page, {
@@ -32,8 +34,17 @@ test.describe('Wiki Stats panel, console logs, and responsive layout', () => {
             verification: {
               success: true,
               mismatches: [],
-              statsF1Results: [{ driverId: 'max_verstappen', position: '1', points: 25, status: 'Finished' }],
-              jolpiResults: [{ driverId: 'max_verstappen', driverName: 'Max VERSTAPPEN', position: '1', points: 25 }],
+              statsF1Results: [
+                { driverId: 'max_verstappen', position: '1', points: 25, status: 'Finished' },
+              ],
+              jolpiResults: [
+                {
+                  driverId: 'max_verstappen',
+                  driverName: 'Max VERSTAPPEN',
+                  position: '1',
+                  points: 25,
+                },
+              ],
             },
             previewResults: [
               {
@@ -82,18 +93,29 @@ test.describe('Wiki Stats panel, console logs, and responsive layout', () => {
     await expect(page.locator('#deploy-stats-btn')).toBeDisabled();
     await page.getByRole('button', { name: 'Preview Stats Updates' }).click();
 
-    await expect(page.locator('#stats-preview-container')).toContainText('[Verified] Classification Matches StatsF1.com');
+    await expect(page.locator('#stats-preview-container')).toContainText(
+      '[Verified] Classification Matches StatsF1.com',
+    );
     await expect(page.locator('#check-Wins')).toBeChecked();
     await expect(page.locator('#check-Poles')).not.toBeChecked();
     await expect(page.locator('#check-SprintWins')).toHaveCount(0);
     await expect(page.locator('#deploy-stats-btn')).toBeEnabled();
 
     // Toggle wikitext viewer
-    const viewBtn = page.locator('#stats-preview-container').getByRole('button', { name: 'View Wikitext' }).first();
+    const viewBtn = page
+      .locator('#stats-preview-container')
+      .getByRole('button', { name: 'View Wikitext' })
+      .first();
     await viewBtn.click();
     await expect(page.locator('#textarea-Wins')).toBeVisible();
-    await expect(page.locator('#textarea-Wins')).toHaveValue('{{#switch:{{{1}}}|Max Verstappen=64}}');
-    await page.locator('#stats-preview-container').getByRole('button', { name: 'Hide Wikitext' }).first().click();
+    await expect(page.locator('#textarea-Wins')).toHaveValue(
+      '{{#switch:{{{1}}}|Max Verstappen=64}}',
+    );
+    await page
+      .locator('#stats-preview-container')
+      .getByRole('button', { name: 'Hide Wikitext' })
+      .first()
+      .click();
     await expect(page.locator('#textarea-Wins')).toBeHidden();
 
     // Refresh stats cache passes refresh=true
@@ -107,7 +129,11 @@ test.describe('Wiki Stats panel, console logs, and responsive layout', () => {
     await expectConsoleLog(page, 'Bot credentials missing.');
 
     // Deploy validates no checkboxes selected
-    await fillBotCredentials(page, { username: 'Bot@Stats', password: 'pw', ownerToken: 'stats-tok' });
+    await fillBotCredentials(page, {
+      username: 'Bot@Stats',
+      password: 'pw',
+      ownerToken: 'stats-tok',
+    });
     await page.locator('#check-Wins').uncheck();
     await page.getByRole('button', { name: 'Deploy Stats Templates' }).click();
     await expectConsoleLog(page, 'No templates selected for deployment.');
@@ -122,7 +148,9 @@ test.describe('Wiki Stats panel, console logs, and responsive layout', () => {
     expect(deployBody.ownerToken).toBe('stats-tok');
   });
 
-  test('renders mismatch banner and escapes HTML in StatsF1 verification payloads (XSS guard)', async ({ page }) => {
+  test('renders mismatch banner and escapes HTML in StatsF1 verification payloads (XSS guard)', async ({
+    page,
+  }) => {
     let xssTriggered = false;
     await page.exposeFunction('__xssHit', () => {
       xssTriggered = true;

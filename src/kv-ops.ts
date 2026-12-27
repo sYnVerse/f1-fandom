@@ -42,7 +42,7 @@ export async function trackedKvPut(
   kv: any,
   key: string,
   value: string,
-  options?: { expirationTtl?: number }
+  options?: { expirationTtl?: number },
 ): Promise<void> {
   if (!kv) return;
   await kv.put(key, value, options);
@@ -55,9 +55,7 @@ async function rawKvPut(kv: any, key: string, value: string): Promise<void> {
   invocationPutCount++;
 }
 
-export function bufferApiLog(
-  entry: Omit<ApiLogEntry, 'timestamp'> & { timestamp?: string }
-): void {
+export function bufferApiLog(entry: Omit<ApiLogEntry, 'timestamp'> & { timestamp?: string }): void {
   if (!invocationActive) return;
   apiLogBuffer.push({
     ...entry,
@@ -80,9 +78,9 @@ export function getPacificDateString(date = new Date()): string {
     day: '2-digit',
   });
   const parts = formatter.formatToParts(date);
-  const year = parts.find(p => p.type === 'year')?.value;
-  const month = parts.find(p => p.type === 'month')?.value;
-  const day = parts.find(p => p.type === 'day')?.value;
+  const year = parts.find((p) => p.type === 'year')?.value;
+  const month = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
   return `${year}-${month}-${day}`;
 }
 
@@ -212,7 +210,10 @@ export async function savePendingWikiEdit(kv: any, edit: PendingWikiEdit): Promi
   console.log(`Saved pending wiki edit for "${payload.title}" to KV for cron replay`);
 }
 
-export async function loadPendingWikiEdit(kv: any, pageTitle: string): Promise<PendingWikiEdit | null> {
+export async function loadPendingWikiEdit(
+  kv: any,
+  pageTitle: string,
+): Promise<PendingWikiEdit | null> {
   if (!kv) return null;
   const raw = await kv.get(pendingWikiEditKey(pageTitle));
   if (!raw) return null;
@@ -228,7 +229,7 @@ export async function loadPendingWikiEdit(kv: any, pageTitle: string): Promise<P
 export async function clearPendingWikiEdit(kv: any, pageTitle: string): Promise<void> {
   if (!kv) return;
   await kv.delete(pendingWikiEditKey(pageTitle));
-  const titles = (await listPendingWikiEditTitles(kv)).filter(t => t !== pageTitle);
+  const titles = (await listPendingWikiEditTitles(kv)).filter((t) => t !== pageTitle);
   await writePendingWikiEditIndex(kv, titles);
 }
 
@@ -244,7 +245,9 @@ export async function acquireCronSyncLock(kv: any, ownerId: string): Promise<boo
     console.log(`Cron sync skipped: lock held by ${existing}`);
     return false;
   }
-  await trackedKvPut(kv, CRON_SYNC_LOCK_KEY, ownerId, { expirationTtl: CRON_SYNC_LOCK_TTL_SECONDS });
+  await trackedKvPut(kv, CRON_SYNC_LOCK_KEY, ownerId, {
+    expirationTtl: CRON_SYNC_LOCK_TTL_SECONDS,
+  });
   const check = await kv.get(CRON_SYNC_LOCK_KEY);
   return check === ownerId;
 }

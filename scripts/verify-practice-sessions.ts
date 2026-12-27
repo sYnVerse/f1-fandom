@@ -34,7 +34,7 @@ assert(getF1comRaceId(2026, 8) === '1288', 'Round 8 Austria = 1288');
 const fp1Url = buildPracticeSessionUrl(2026, 8, 'Austrian Grand Prix', 1);
 assert(
   fp1Url === 'https://www.formula1.com/en/results/2026/races/1288/austria/practice/1',
-  `Unexpected practice URL: ${fp1Url}`
+  `Unexpected practice URL: ${fp1Url}`,
 );
 
 // --- GP page section required states for practice ---
@@ -49,14 +49,29 @@ const sprintTiming = {
   isFp3Concluded: true,
 };
 
-assert(gpPageSectionRequired('practice_results_fp1', sprintTiming), 'FP1 required on sprint weekend');
+assert(
+  gpPageSectionRequired('practice_results_fp1', sprintTiming),
+  'FP1 required on sprint weekend',
+);
 assert(gpPageSectionRequired('fp1_report', sprintTiming), 'FP1 report required on sprint weekend');
-assert(!gpPageSectionRequired('practice_results_fp2', sprintTiming), 'FP2 not required on sprint weekend');
-assert(!gpPageSectionRequired('practice_results_fp3', sprintTiming), 'FP3 not required on sprint weekend');
+assert(
+  !gpPageSectionRequired('practice_results_fp2', sprintTiming),
+  'FP2 not required on sprint weekend',
+);
+assert(
+  !gpPageSectionRequired('practice_results_fp3', sprintTiming),
+  'FP3 not required on sprint weekend',
+);
 
 const normalTiming = { ...sprintTiming, hasSprint: false };
-assert(gpPageSectionRequired('practice_results_fp2', normalTiming), 'FP2 required on normal weekend');
-assert(gpPageSectionRequired('practice_results_fp3', normalTiming), 'FP3 required on normal weekend');
+assert(
+  gpPageSectionRequired('practice_results_fp2', normalTiming),
+  'FP2 required on normal weekend',
+);
+assert(
+  gpPageSectionRequired('practice_results_fp3', normalTiming),
+  'FP3 required on normal weekend',
+);
 
 // --- Test driver detection ---
 const mainDrivers = [
@@ -105,9 +120,15 @@ assert(findEntryListHeadingIndex(entryListPage) === 0, 'Should find ==Entry List
 assert(findEntryListHeadingIndex('== Entry List ==\ncontent') === 0, 'Should find spaced variant');
 
 const withTestDriverRows = addTestDriversToEntryList(entryListPage, testDrivers);
-assert(withTestDriverRows.includes('!colspan="8" | [[Test Driver]]s for [[#FP1|Practice 1]]'), 'Test driver header row with ! prefix');
+assert(
+  withTestDriverRows.includes('!colspan="8" | [[Test Driver]]s for [[#FP1|Practice 1]]'),
+  'Test driver header row with ! prefix',
+);
 assert(withTestDriverRows.includes('[[Patricio O Ward]]'), 'Test driver name in entry list');
-assert(withTestDriverRows.indexOf('!colspan="8"') < withTestDriverRows.indexOf("'''Source'''"), 'Inserted before source row');
+assert(
+  withTestDriverRows.indexOf('!colspan="8"') < withTestDriverRows.indexOf("'''Source'''"),
+  'Inserted before source row',
+);
 
 const unchanged = addTestDriversToEntryList(withTestDriverRows, testDrivers);
 assert(unchanged === withTestDriverRows, 'Should not duplicate existing test drivers');
@@ -121,7 +142,10 @@ const practiceWikitextSprint = generatePracticeWikitext({
 });
 assert(practiceWikitextSprint.includes('|FP1'), 'Sprint weekend includes FP1 column');
 assert(!practiceWikitextSprint.includes('|FP2'), 'Sprint weekend excludes FP2 column');
-assert(practiceWikitextSprint.includes('[[Patricio O Ward]]'), 'Sprint practice table includes test driver');
+assert(
+  practiceWikitextSprint.includes('[[Patricio O Ward]]'),
+  'Sprint practice table includes test driver',
+);
 
 const practiceWikitextNormal = generatePracticeWikitext({
   drivers: mainDrivers as any,
@@ -135,24 +159,27 @@ assert(practiceWikitextNormal.includes('|FP3'), 'Normal weekend includes FP3 col
 
 // --- Team name fallback without quali results ---
 const norrisTeam = resolveDriverTeamTemplate('norris', {});
-assert(norrisTeam.includes('McLaren'), `Norris team should use roster fallback, got: ${norrisTeam}`);
+assert(
+  norrisTeam.includes('McLaren'),
+  `Norris team should use roster fallback, got: ${norrisTeam}`,
+);
 assert(!norrisTeam.includes('Team-Placeholder'), 'Roster fallback should not use placeholder');
 
 const qualiMap = { norris: '{{GBR}} {{McLaren-Mercedes}}' };
 assert(
   resolveDriverTeamTemplate('norris', qualiMap) === qualiMap.norris,
-  'Quali map takes precedence over roster fallback'
+  'Quali map takes precedence over roster fallback',
 );
 
 // OpenF1 unknown constructors must not override the season roster (Belgian GP 2026).
 const unknownQualiMap = { norris: '{{Unknown-CON}}', antonelli: '{{Team-Placeholder}}' };
 assert(
   resolveDriverTeamTemplate('norris', unknownQualiMap).includes('McLaren'),
-  'Unknown-CON from quali must fall back to roster'
+  'Unknown-CON from quali must fall back to roster',
 );
 assert(
   resolveDriverTeamTemplate('antonelli', unknownQualiMap).includes('Mercedes'),
-  'Team-Placeholder from quali must fall back to roster'
+  'Team-Placeholder from quali must fall back to roster',
 );
 
 const practiceWithUnknownQuali = generatePracticeWikitext({
@@ -171,11 +198,11 @@ const practiceWithUnknownQuali = generatePracticeWikitext({
 });
 assert(
   !practiceWithUnknownQuali.includes('{{Unknown-CON}}'),
-  'Practice table must not emit Unknown-CON when quali constructors are unknown'
+  'Practice table must not emit Unknown-CON when quali constructors are unknown',
 );
 assert(
   practiceWithUnknownQuali.includes('McLaren'),
-  'Practice table should use roster team when quali constructor is unknown'
+  'Practice table should use roster team when quali constructor is unknown',
 );
 
 const practiceWithoutQuali = generatePracticeWikitext({
@@ -186,7 +213,7 @@ const practiceWithoutQuali = generatePracticeWikitext({
 });
 assert(
   !practiceWithoutQuali.includes('{{Team-Placeholder}}'),
-  'Practice wikitext without quali should use roster team mapping'
+  'Practice wikitext without quali should use roster team mapping',
 );
 assert(practiceWithoutQuali.includes('McLaren'), 'Practice table should show McLaren for Norris');
 
@@ -207,8 +234,14 @@ const practiceNoPhantoms = generatePracticeWikitext({
   fp1: fp1WithPhantomTestDriver,
   options: { hasSprint: true },
 });
-assert(!practiceNoPhantoms.includes('[[Paul Aron]]'), 'Should exclude test drivers without a classified session time');
-assert(practiceNoPhantoms.includes('[[Patricio O Ward]]'), 'Should still include participating test drivers');
+assert(
+  !practiceNoPhantoms.includes('[[Paul Aron]]'),
+  'Should exclude test drivers without a classified session time',
+);
+assert(
+  practiceNoPhantoms.includes('[[Patricio O Ward]]'),
+  'Should still include participating test drivers',
+);
 
 // Cached Entry List test-driver metadata must supply flags/teams when the hardcoded
 // nationality map does not know the driver (Hungarian GP 2026: Herta/Aron/etc.).
@@ -242,12 +275,19 @@ const practiceWithCachedFlags = generatePracticeWikitext({
   fp1: fp1UnknownNationality,
   options: { hasSprint: true, testDrivers: cachedHerta },
 });
-assert(practiceWithCachedFlags.includes('{{USA}} [[Colton Herta]]'), 'Cached test driver flag must appear in practice table');
 assert(
-  practiceWithCachedFlags.includes('{{Cadillac-Ferrari}}') || practiceWithCachedFlags.includes('Cadillac'),
-  'Cached test driver team must use getTeamTemplate-style constructor (same as race drivers)'
+  practiceWithCachedFlags.includes('{{USA}} [[Colton Herta]]'),
+  'Cached test driver flag must appear in practice table',
 );
-assert(!practiceWithCachedFlags.includes('{{FIA}} [[Colton Herta]]'), 'Must not fall back to FIA flag when cache has a real flag');
+assert(
+  practiceWithCachedFlags.includes('{{Cadillac-Ferrari}}') ||
+    practiceWithCachedFlags.includes('Cadillac'),
+  'Cached test driver team must use getTeamTemplate-style constructor (same as race drivers)',
+);
+assert(
+  !practiceWithCachedFlags.includes('{{FIA}} [[Colton Herta]]'),
+  'Must not fall back to FIA flag when cache has a real flag',
+);
 
 // F1.com glued TLAs must resolve to clean wiki names + cached flags
 const fp1GluedTla = {
@@ -275,18 +315,27 @@ const practiceGlued = generatePracticeWikitext({
   fp1: fp1GluedTla,
   options: { hasSprint: true, testDrivers: cachedAron },
 });
-assert(practiceGlued.includes('[[Paul Aron]]'), 'Glued TLA must be stripped from test driver wiki link');
+assert(
+  practiceGlued.includes('[[Paul Aron]]'),
+  'Glued TLA must be stripped from test driver wiki link',
+);
 assert(!practiceGlued.includes('[[Paul AronARO]]'), 'Must not emit glued TLA wiki link');
-assert(practiceGlued.includes('{{EST}} [[Paul Aron]]'), 'Cache lookup must match despite glued TLA on session name');
+assert(
+  practiceGlued.includes('{{EST}} [[Paul Aron]]'),
+  'Cache lookup must match despite glued TLA on session name',
+);
 assert(
   practiceGlued.includes('{{Sauber-Ferrari}}') || practiceGlued.includes('Sauber'),
-  'Test driver team must use getTeamTemplate style like race drivers'
+  'Test driver team must use getTeamTemplate style like race drivers',
 );
 
 assert(driverNameHasGluedTla('Paul AronARO'), 'Detect Paul AronARO');
 assert(!driverNameHasGluedTla('Paul Aron'), 'Clean name has no glued TLA');
 assert(stripTrailingDriverTla('Paul AronARO') === 'Paul Aron', 'Strip AronARO');
-assert(stripTrailingDriverTla('Leonardo FornaroliFOR') === 'Leonardo Fornaroli', 'Strip FornaroliFOR');
+assert(
+  stripTrailingDriverTla('Leonardo FornaroliFOR') === 'Leonardo Fornaroli',
+  'Strip FornaroliFOR',
+);
 
 const mappedGlued = mapDriverNames(
   {
@@ -305,14 +354,26 @@ const mappedGlued = mapDriverNames(
       time: '1:23.456',
     },
   },
-  mainDrivers as any
+  mainDrivers as any,
 );
-assert(mappedGlued['Paul Aron']?.driverName === 'Paul Aron', 'mapDriverNames strips test-driver TLA');
-assert(mappedGlued['Lando Norris']?.driverName === 'Lando Norris', 'mapDriverNames strips race-driver TLA');
+assert(
+  mappedGlued['Paul Aron']?.driverName === 'Paul Aron',
+  'mapDriverNames strips test-driver TLA',
+);
+assert(
+  mappedGlued['Lando Norris']?.driverName === 'Lando Norris',
+  'mapDriverNames strips race-driver TLA',
+);
 assert(!mappedGlued['Paul AronARO'], 'Glued key must not remain after mapping');
 
-assert(practiceWikitextHasGluedDriverNames('{{EST}} [[Paul AronARO]]'), 'Wikitext glued-name detector');
-assert(!practiceWikitextHasGluedDriverNames('{{EST}} [[Paul Aron]]'), 'Clean wikitext is not glued');
+assert(
+  practiceWikitextHasGluedDriverNames('{{EST}} [[Paul AronARO]]'),
+  'Wikitext glued-name detector',
+);
+assert(
+  !practiceWikitextHasGluedDriverNames('{{EST}} [[Paul Aron]]'),
+  'Clean wikitext is not glued',
+);
 
 const healthyExisting = `===Practice Results===
 {| class="wikitable"
@@ -331,16 +392,15 @@ assert(
     usedF1comFallback: true,
     rawHadGluedTlas: true,
   }),
-  'Must skip overwrite when new practice table has glued TLAs'
+  'Must skip overwrite when new practice table has glued TLAs',
 );
 assert(
   !shouldSkipDegradedPracticeOverwrite(healthyExisting, practiceGlued, {
     usedF1comFallback: true,
     rawHadGluedTlas: true,
   }),
-  'Must allow overwrite when new table is clean after TLA strip'
+  'Must allow overwrite when new table is clean after TLA strip',
 );
-
 
 // Jolpica lists FP1 test drivers in the round driver entry; they must still appear in practice results
 const fp1TestDriverOnJolpicaList = {
@@ -370,12 +430,26 @@ const practiceWithJolpicaTestDriver = generatePracticeWikitext({
   fp1: fp1WithIwasa,
   options: { hasSprint: true },
 });
-assert(practiceWithJolpicaTestDriver.includes('[[Ayumu Iwasa]]'), 'FP1 test driver should appear even when listed in Jolpica drivers');
-assert(practiceWithJolpicaTestDriver.includes('1:09.637'), 'FP1 test driver should keep classified session time');
+assert(
+  practiceWithJolpicaTestDriver.includes('[[Ayumu Iwasa]]'),
+  'FP1 test driver should appear even when listed in Jolpica drivers',
+);
+assert(
+  practiceWithJolpicaTestDriver.includes('1:09.637'),
+  'FP1 test driver should keep classified session time',
+);
 
-const resolvedAustriaStyle = resolveTestDriversForRace(driversWithJolpicaTestDriver as any, { fp1: fp1WithIwasa });
-assert(resolvedAustriaStyle.some(td => td.name === 'Ayumu Iwasa'), 'FP1 resolver should include Iwasa');
-assert(resolvedAustriaStyle.some(td => td.name === 'Patricio O Ward'), 'Without PDF, FP1 participants should be included');
+const resolvedAustriaStyle = resolveTestDriversForRace(driversWithJolpicaTestDriver as any, {
+  fp1: fp1WithIwasa,
+});
+assert(
+  resolvedAustriaStyle.some((td) => td.name === 'Ayumu Iwasa'),
+  'FP1 resolver should include Iwasa',
+);
+assert(
+  resolvedAustriaStyle.some((td) => td.name === 'Patricio O Ward'),
+  'Without PDF, FP1 participants should be included',
+);
 
 // With PDF present, membership follows the PDF (not prior-round Jolpica / extra FP1 names)
 const austriaPdf = `
@@ -386,7 +460,10 @@ const resolvedWithPdf = resolveTestDriversForRace(driversWithJolpicaTestDriver a
   pdfText: austriaPdf,
   fp1: fp1WithIwasa,
 });
-assert(resolvedWithPdf.length === 1 && resolvedWithPdf[0].name === 'Ayumu Iwasa', 'PDF membership should exclude FP1-only O Ward');
+assert(
+  resolvedWithPdf.length === 1 && resolvedWithPdf[0].name === 'Ayumu Iwasa',
+  'PDF membership should exclude FP1-only O Ward',
+);
 assert(resolvedWithPdf[0].number === '90', 'PDF should normalize FP1 car number');
 
 console.log('verify-practice-sessions: all assertions passed');

@@ -47,7 +47,7 @@ const unregistered = onDisk.filter((f) => !registered.has(f));
 if (unregistered.length > 0) {
   console.error(
     `ERROR: Unregistered verification script(s) in scripts/: ${unregistered.join(', ')}\n` +
-      `Add them to UNIT_TEST_SCRIPTS in scripts/run-unit-tests.ts.`
+      `Add them to UNIT_TEST_SCRIPTS in scripts/run-unit-tests.ts.`,
   );
   process.exit(1);
 }
@@ -84,7 +84,7 @@ for (const r of results) {
   console.log(`  [${status}] ${r.script} (${r.ms}ms)`);
 }
 console.log(
-  `\n${results.length - failed.length}/${results.length} suites passed in ${(totalMs / 1000).toFixed(2)}s`
+  `\n${results.length - failed.length}/${results.length} suites passed in ${(totalMs / 1000).toFixed(2)}s`,
 );
 
 if (failed.length > 0) {

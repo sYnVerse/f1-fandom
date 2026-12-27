@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RaceResult } from '../../src/f1-api';
 
 const mockF1Api = vi.hoisted(() => ({
-  getConstructorStandings: vi.fn(),
-  getDriverStandings: vi.fn(),
-  getLapChart: vi.fn(),
-  getQualifyingResult: vi.fn(),
-  getRaceResult: vi.fn(),
-  getSchedule: vi.fn(),
+  getConstructorStandings: vi.fn<(...args: any[]) => any>(),
+  getDriverStandings: vi.fn<(...args: any[]) => any>(),
+  getLapChart: vi.fn<(...args: any[]) => any>(),
+  getQualifyingResult: vi.fn<(...args: any[]) => any>(),
+  getRaceResult: vi.fn<(...args: any[]) => any>(),
+  getSchedule: vi.fn<(...args: any[]) => any>(),
 }));
 
 const mockWiki = vi.hoisted(() => ({
-  editPage: vi.fn(),
-  getPageContent: vi.fn(),
+  editPage: vi.fn<(...args: any[]) => any>(),
+  getPageContent: vi.fn<(...args: any[]) => any>(),
 }));
 
 vi.mock('../../src/f1-api', async (importOriginal) => {
@@ -46,11 +46,15 @@ function createMockKv(initial: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(initial));
   return {
     store,
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
-    put: vi.fn(async (key: string, value: string) => {
-      store.set(key, value);
-    }),
-    delete: vi.fn(async (key: string) => {
+    get: vi.fn<(key: string) => Promise<string | null>>(
+      async (key: string) => store.get(key) ?? null,
+    ),
+    put: vi.fn<(key: string, value: string) => Promise<void>>(
+      async (key: string, value: string) => {
+        store.set(key, value);
+      },
+    ),
+    delete: vi.fn<(key: string) => Promise<void>>(async (key: string) => {
       store.delete(key);
     }),
   };
@@ -172,7 +176,7 @@ describe('stats helpers', () => {
     }));
 
     mockF1Api.getRaceResult.mockImplementation(async (_y: number, _r: number, isSprint: boolean) =>
-      isSprint ? sprintResults : gpResults
+      isSprint ? sprintResults : gpResults,
     );
     mockF1Api.getQualifyingResult.mockResolvedValue(qualiResults);
     mockF1Api.getLapChart.mockResolvedValue(laps);
@@ -216,7 +220,9 @@ describe('stats helpers', () => {
   it('handles qualifying/lap chart failures and skips caching rounds with no race entries', async () => {
     const kv = createMockKv();
     mockF1Api.getRaceResult.mockResolvedValue([]);
-    mockF1Api.getQualifyingResult.mockResolvedValue([{ position: '1', driver: { driverId: 'piastri' } }]);
+    mockF1Api.getQualifyingResult.mockResolvedValue([
+      { position: '1', driver: { driverId: 'piastri' } },
+    ]);
     mockF1Api.getLapChart.mockRejectedValue(new Error('No lap chart'));
 
     const res = await getRoundStatsCached({
@@ -235,10 +241,27 @@ describe('stats helpers', () => {
     const kv = createMockKv({
       '2026_cumulative_stats_up_to_1': JSON.stringify({
         norris: {
-          Championships: 0, Distance: 250, DistanceLed: 100, Doubles: 0, Entries: 1,
-          FastestLaps: 0, FrontRows: 1, 'Grand Chelems': 0, HatTricks: 0, Laps: 50,
-          LapsLed: 20, Podiums: 1, Points: 25, Poles: 1, RacesLed: 1,
-          SprintFastestLaps: 0, SprintPodiums: 0, SprintPoles: 0, SprintWins: 0, Starts: 1, Wins: 1,
+          Championships: 0,
+          Distance: 250,
+          DistanceLed: 100,
+          Doubles: 0,
+          Entries: 1,
+          FastestLaps: 0,
+          FrontRows: 1,
+          'Grand Chelems': 0,
+          HatTricks: 0,
+          Laps: 50,
+          LapsLed: 20,
+          Podiums: 1,
+          Points: 25,
+          Poles: 1,
+          RacesLed: 1,
+          SprintFastestLaps: 0,
+          SprintPodiums: 0,
+          SprintPoles: 0,
+          SprintWins: 0,
+          Starts: 1,
+          Wins: 1,
         },
       }),
     });
@@ -246,13 +269,24 @@ describe('stats helpers', () => {
     // Edge case: upToRound <= 0 returns empty object immediately
     expect(await get2026CumulativeStats({ env: { F1_WIKI_STATE: kv }, upToRound: 0 })).toEqual({});
 
-    mockF1Api.getRaceResult.mockImplementation(async (_y: number, round: number, isSprint: boolean) => {
-      if (isSprint) return [];
-      if (round === 2) {
-        return [makeRaceResult({ driverId: 'norris', position: '2', positionText: '2', grid: '2', laps: '40', points: '18' })];
-      }
-      throw new Error('Partial season failure');
-    });
+    mockF1Api.getRaceResult.mockImplementation(
+      async (_y: number, round: number, isSprint: boolean) => {
+        if (isSprint) return [];
+        if (round === 2) {
+          return [
+            makeRaceResult({
+              driverId: 'norris',
+              position: '2',
+              positionText: '2',
+              grid: '2',
+              laps: '40',
+              points: '18',
+            }),
+          ];
+        }
+        throw new Error('Partial season failure');
+      },
+    );
 
     const cumulative = await get2026CumulativeStats({
       env: { F1_WIKI_STATE: kv },
@@ -288,7 +322,7 @@ describe('stats helpers', () => {
 
     expect(prepared.wikitext).toContain('Correct as of {{F1 GP|2026|Australian}} (VER)');
     expect(updateCorrectionText(template, 2026, 'Monaco Grand Prix', 'LEC')).toContain(
-      'Correct as of {{F1 GP|2026|Monaco}} (LEC)'
+      'Correct as of {{F1 GP|2026|Monaco}} (LEC)',
     );
 
     // Distance value rounding and alphabetical tie-break on drivers with identical total
@@ -320,7 +354,9 @@ describe('stats helpers', () => {
 
     const first = updateTemplateContent('Points', noMarkersTemplate, {});
     expect(first.changed).toBe(true);
-    expect(first.wikitext).toContain('{{#expr: 3000 + 25 + {{Career Results/Points/2026|{{{1}}}}} }}');
+    expect(first.wikitext).toContain(
+      '{{#expr: 3000 + 25 + {{Career Results/Points/2026|{{{1}}}}} }}',
+    );
 
     // Second pass is a no-op (idempotent)
     const second = updateTemplateContent('Points', first.wikitext, {});
@@ -343,7 +379,7 @@ describe('stats-career-sync helpers', () => {
       [
         { number: '45', name: 'oliver bearman', flag: '{{NoFlag}}', constructorId: '' },
         { number: '30', name: 'Liam Lawson', flag: '{{NZL}}', constructorId: 'rb' },
-      ]
+      ],
     );
 
     expect(merged.map((d) => d.name)).toEqual(['Liam Lawson', 'Oliver Bearman', 'Ryō Hirakawa']);
@@ -387,7 +423,7 @@ describe('stats-career-sync helpers', () => {
   });
 
   it('syncCareerResultsTestDrivers skips empty lists and missing templates', async () => {
-    const getSession = vi.fn();
+    const getSession = vi.fn<(...args: any[]) => any>();
     const skippedEmpty = await syncCareerResultsTestDrivers({
       year: 2026,
       raceName: 'Australian Grand Prix',
@@ -405,7 +441,9 @@ describe('stats-career-sync helpers', () => {
     const skippedMissing = await syncCareerResultsTestDrivers({
       year: 2026,
       raceName: 'Australian Grand Prix',
-      testDrivers: [{ number: '50', name: 'Oliver Bearman', flag: '{{GBR}}', constructorId: 'haas' }],
+      testDrivers: [
+        { number: '50', name: 'Oliver Bearman', flag: '{{GBR}}', constructorId: 'haas' },
+      ],
       domain: 'f1.fandom.com',
       apiEndpoint: undefined,
       proxySecret: undefined,

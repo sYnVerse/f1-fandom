@@ -8,11 +8,7 @@ export interface SentryEnv {
 
 const FILTERED = '[Filtered]';
 
-const SAFE_KEY_EXACT = new Set([
-  'status_code',
-  'http.status_code',
-  'http.response.status_code',
-]);
+const SAFE_KEY_EXACT = new Set(['status_code', 'http.status_code', 'http.response.status_code']);
 
 const SENSITIVE_KEY_PATTERN =
   /(cookie|set-cookie|auth|authorization|password|passwd|secret|token|turnstile|bot_pass|credential|csrf|session|api[_-]?key|email|body|header|query)/i;
@@ -57,9 +53,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function stripUrlQueryAndHash(value: string): string {
-  const candidates = [value.indexOf('?'), value.indexOf('#')].filter(
-    (index) => index !== -1
-  );
+  const candidates = [value.indexOf('?'), value.indexOf('#')].filter((index) => index !== -1);
   if (candidates.length === 0) return value;
   return value.slice(0, Math.min(...candidates));
 }
@@ -67,22 +61,13 @@ export function stripUrlQueryAndHash(value: string): string {
 export function scrubSensitiveText(input: string): string {
   let text = input;
   text = text.replace(/https?:\/\/[^\s"'<>]+/gi, stripUrlQueryAndHash);
-  text = text.replace(
-    /\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*/gi,
-    `$1 ${FILTERED}`
-  );
-  text = text.replace(
-    /\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
-    FILTERED
-  );
+  text = text.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*/gi, `$1 ${FILTERED}`);
+  text = text.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, FILTERED);
   text = text.replace(
     /\b(password|passwd|secret|token|turnstile|cookie|set-cookie|authorization|csrf|session_id|api[_-]?key|lgpassword|lgtoken)\s*([=:])\s*["']?[^&\s;"',}]+["']?/gi,
-    `$1$2${FILTERED}`
+    `$1$2${FILTERED}`,
   );
-  text = text.replace(
-    /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
-    FILTERED
-  );
+  text = text.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, FILTERED);
   return text;
 }
 
@@ -95,9 +80,7 @@ function isSensitiveKey(key: string): boolean {
 function scrubEntryValue(entry: RecordEntry): unknown {
   const [key, value] = entry;
   if (typeof value === 'string') {
-    return URL_RECORD_KEYS.has(key)
-      ? stripUrlQueryAndHash(value)
-      : scrubSensitiveText(value);
+    return URL_RECORD_KEYS.has(key) ? stripUrlQueryAndHash(value) : scrubSensitiveText(value);
   }
   if (isPlainObject(value)) return scrubRecord(value);
   return value;
@@ -109,7 +92,7 @@ function scrubRecordEntry(entry: RecordEntry): RecordEntry | null {
 }
 
 function scrubRecord(
-  record: Record<string, unknown> | undefined
+  record: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
   if (!isPlainObject(record)) return record;
   const entries = Object.entries(record)
@@ -127,7 +110,7 @@ function scrubOptionalText(value: string | undefined): string | undefined {
 }
 
 function scrubBreadcrumb<T extends { message?: string; data?: Record<string, unknown> }>(
-  crumb: T
+  crumb: T,
 ): T {
   const next = { ...crumb };
   next.message = scrubOptionalText(next.message);
@@ -164,9 +147,7 @@ function scrubExceptionValues(exception: SentryErrorEvent['exception']): void {
   });
 }
 
-function scrubContexts(
-  contexts: SentryErrorEvent['contexts']
-): SentryErrorEvent['contexts'] {
+function scrubContexts(contexts: SentryErrorEvent['contexts']): SentryErrorEvent['contexts'] {
   if (!isPlainObject(contexts)) return contexts;
   const cleanedContexts = { ...contexts };
   if (isPlainObject(cleanedContexts.request)) {
@@ -200,9 +181,7 @@ function scrubSpanEntry(entry: RecordEntry): RecordEntry | null {
   return [entry[0], scrubSpanEntryValue(entry)];
 }
 
-function scrubSpanAttributes(
-  attributes: Record<string, unknown>
-): Record<string, unknown> {
+function scrubSpanAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
   const entries = Object.entries(attributes)
     .map(scrubSpanEntry)
     .filter((entry): entry is RecordEntry => entry !== null);

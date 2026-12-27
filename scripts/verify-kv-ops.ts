@@ -58,8 +58,20 @@ function createMockKv(): {
 async function testBufferedApiLogs(): Promise<void> {
   const kv = createMockKv();
   beginKvInvocation();
-  bufferApiLog({ action: 'Test', method: 'GET', url: 'http://test', success: true, errorReason: null });
-  bufferApiLog({ action: 'Test 2', method: 'POST', url: 'http://test', success: false, errorReason: 'fail' });
+  bufferApiLog({
+    action: 'Test',
+    method: 'GET',
+    url: 'http://test',
+    success: true,
+    errorReason: null,
+  });
+  bufferApiLog({
+    action: 'Test 2',
+    method: 'POST',
+    url: 'http://test',
+    success: false,
+    errorReason: 'fail',
+  });
   await endKvInvocation(kv);
 
   const logs = JSON.parse(kv.store.get(PROXY_LOGS_KEY) || '[]');
@@ -83,18 +95,21 @@ async function testEditFailureLimit(): Promise<void> {
   const title = '2026 Austrian Grand Prix';
 
   for (let i = 0; i < MAX_EDIT_FAILURES; i++) {
-    assert(!await isEditBlocked(kv, title), `Should not block before ${MAX_EDIT_FAILURES} failures`);
+    assert(
+      !(await isEditBlocked(kv, title)),
+      `Should not block before ${MAX_EDIT_FAILURES} failures`,
+    );
     await recordEditFailure(kv, title);
   }
 
   assert(await isEditBlocked(kv, title), 'Should block after max failures');
   assert(
     (await getEditFailureCount(kv, title)) === MAX_EDIT_FAILURES,
-    'Failure count should equal max'
+    'Failure count should equal max',
   );
 
   await clearEditFailures(kv, title);
-  assert(!await isEditBlocked(kv, title), 'Should unblock after clear');
+  assert(!(await isEditBlocked(kv, title)), 'Should unblock after clear');
   assert(!kv.store.has(editFailureKey(title)), 'Failure key should be deleted');
 }
 
@@ -114,7 +129,10 @@ async function testBufferedWarnings(): Promise<void> {
 async function testExpirationTtlPassthrough(): Promise<void> {
   const kv = createMockKv();
   await trackedKvPut(kv, 'ttl_key', 'val', { expirationTtl: 3600 });
-  assert(kv.putOptions.get('ttl_key')?.expirationTtl === 3600, 'Should pass expirationTtl to kv.put');
+  assert(
+    kv.putOptions.get('ttl_key')?.expirationTtl === 3600,
+    'Should pass expirationTtl to kv.put',
+  );
 }
 
 async function testCronSyncLock(): Promise<void> {
@@ -123,7 +141,7 @@ async function testCronSyncLock(): Promise<void> {
   const ownerB = 'worker-b';
 
   assert(await acquireCronSyncLock(kv, ownerA), 'First worker should acquire lock');
-  assert(!await acquireCronSyncLock(kv, ownerB), 'Second worker should be blocked');
+  assert(!(await acquireCronSyncLock(kv, ownerB)), 'Second worker should be blocked');
   await releaseCronSyncLock(kv, ownerA);
   assert(await acquireCronSyncLock(kv, ownerB), 'Lock should be available after release');
   await releaseCronSyncLock(kv, ownerB);
@@ -154,7 +172,10 @@ async function testPendingWikiEditRoundTrip(): Promise<void> {
   assert(!!loaded, 'Should load pending edit');
   assert(loaded!.text.includes('Norris took pole'), 'Should preserve edit text');
   assert(loaded!.gpRound === 11, 'Should preserve gpRound');
-  assert(loaded!.gpSections?.join(',') === 'q1_report,q2_report,q3_report', 'Should preserve sections');
+  assert(
+    loaded!.gpSections?.join(',') === 'q1_report,q2_report,q3_report',
+    'Should preserve sections',
+  );
 
   await clearPendingWikiEdit(kv, title);
   assert(!(await loadPendingWikiEdit(kv, title)), 'Pending edit should be cleared');

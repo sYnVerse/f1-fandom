@@ -11,12 +11,7 @@ import {
   sanitizeWikiNumber,
   sanitizeWikiTimeOrStatus,
 } from './wikitext-sanitize';
-import {
-  getFlag,
-  getTeamTemplate,
-  parseSeconds,
-  timeToSeconds,
-} from './wikitext-helpers';
+import { getFlag, getTeamTemplate, parseSeconds, timeToSeconds } from './wikitext-helpers';
 export {
   getFlag,
   getNationalityCode,
@@ -26,9 +21,7 @@ export {
   convertTimeDifferentialToAbsolute,
   timeToSeconds,
 } from './wikitext-helpers';
-import {
-  buildRaceDriverEntryRows,
-} from './wikitext-entry-list';
+import { buildRaceDriverEntryRows } from './wikitext-entry-list';
 
 export {
   TEAM_DETAILS_2026,
@@ -72,7 +65,7 @@ function safeTime(value: unknown): string {
 export function formatDriverWikiLink(
   givenName: string,
   familyName: string,
-  nationality?: string
+  nationality?: string,
 ): string {
   const given = sanitizeWikiLinkText(givenName);
   const family = sanitizeWikiLinkText(familyName);
@@ -96,7 +89,7 @@ export function calculate107Time(time: string): string {
 
 // Generate GRID results wikitext
 export function generateGridWikitext(qualifyingResults: QualifyingResult[]): string {
-  const lines = qualifyingResults.map(q => {
+  const lines = qualifyingResults.map((q) => {
     const name = `${sanitizeWikiLinkText(q.driver.givenName)} ${sanitizeWikiLinkText(q.driver.familyName)}`;
     const lastName = sanitizeWikiLinkText(q.driver.familyName);
     return `| ${getFlag(q.driver.nationality)} ${sanitizeWikiNumber(q.number)}. [[${name}|${lastName}]]`;
@@ -163,8 +156,8 @@ function computeQualifyingMeta(results: QualifyingResult[]): QualifyingMeta {
   const q1ElimCount = Math.max(0, totalDrivers - q3Count - q2ElimCount);
   const sortQ1 = [...results].sort((a, b) => timeToSeconds(a.Q1) - timeToSeconds(b.Q1));
   const sortQ2 = [...results].sort((a, b) => timeToSeconds(a.Q2 || '') - timeToSeconds(b.Q2 || ''));
-  const fastestQ1 = sortQ1.find(q => q.Q1 && q.Q1 !== 'nan');
-  const fastestQ2 = sortQ2.find(q => q.Q2 && q.Q2 !== 'nan');
+  const fastestQ1 = sortQ1.find((q) => q.Q1 && q.Q1 !== 'nan');
+  const fastestQ2 = sortQ2.find((q) => q.Q2 && q.Q2 !== 'nan');
   return {
     totalDrivers,
     q3Count,
@@ -194,8 +187,10 @@ interface SegmentCellArgs {
 
 function formatQ1Cells(args: SegmentCellArgs, q2Cutoff: number): string {
   const { row, q, pos, number, meta } = args;
-  const q1Pos = row >= q2Cutoff ? pos : String(meta.sortQ1.findIndex(x => x.number === number) + 1);
-  const timeText = meta.fastestQ1Number === number ? `'''${safeTime(q.Q1)}'''` : safeTime(q.Q1 || '');
+  const q1Pos =
+    row >= q2Cutoff ? pos : String(meta.sortQ1.findIndex((x) => x.number === number) + 1);
+  const timeText =
+    meta.fastestQ1Number === number ? `'''${safeTime(q.Q1)}'''` : safeTime(q.Q1 || '');
   return `\n! ${q1Pos}\n| ${timeText}`;
 }
 
@@ -205,7 +200,8 @@ function formatQ2Cells(args: SegmentCellArgs, q2Cutoff: number): string {
     return `\n! rowspan="${meta.q1ElimCount}" |\n| rowspan="${meta.q1ElimCount}" |\n! rowspan="${meta.q1ElimCount}" |\n| rowspan="${meta.q1ElimCount}" |`;
   }
   if (row >= q2Cutoff) return '';
-  const q2Pos = row >= meta.q3Count ? pos : String(meta.sortQ2.findIndex(x => x.number === number) + 1);
+  const q2Pos =
+    row >= meta.q3Count ? pos : String(meta.sortQ2.findIndex((x) => x.number === number) + 1);
   return `\n! ${q2Pos}${formatSegmentTimeCell(q.Q2, meta.fastestQ2Number === number)}`;
 }
 
@@ -302,7 +298,9 @@ interface RacePointsCellArgs {
 
 function renderRacePointsCell(args: RacePointsCellArgs): string {
   if (args.points !== '0') {
-    const hasFlBonus = !args.isSprint && (RACE_FL_POINT_TOTALS.has(args.points) || (args.points === '2' && args.pos === '10'));
+    const hasFlBonus =
+      !args.isSprint &&
+      (RACE_FL_POINT_TOTALS.has(args.points) || (args.points === '2' && args.pos === '10'));
     return hasFlBonus
       ? `\n! ${args.points}<sup>{{abbr|[[Fastest Lap|FL]]|+1 point for achieving the fastest lap}}</sup>`
       : `\n! ${args.points}`;
@@ -311,7 +309,12 @@ function renderRacePointsCell(args: RacePointsCellArgs): string {
   return args.rowIdx === zeroCutoff ? `\n! rowspan=${args.totalRows - zeroCutoff} |` : '';
 }
 
-function renderRaceResultRow(y: RaceResult, rowIdx: number, totalRows: number, isSprint: boolean): string {
+function renderRaceResultRow(
+  y: RaceResult,
+  rowIdx: number,
+  totalRows: number,
+  isSprint: boolean,
+): string {
   const pos = sanitizeWikiNumber(y.position);
   const gridVal = y.grid === '0' ? '{{abbr|PL|Pit Lane}}' : y.grid;
   const timeVal = y.Time ? y.Time.time : y.status;
@@ -331,7 +334,9 @@ export function generateRaceWikitext(results: RaceResult[], isSprint = false): s
 
   const heading = isSprint ? '===Sprint Results===' : '===Results===';
   const label = isSprint ? 'Sprint' : 'race';
-  const rows = results.map((y, idx) => renderRaceResultRow(y, idx, results.length, isSprint)).join('');
+  const rows = results
+    .map((y, idx) => renderRaceResultRow(y, idx, results.length, isSprint))
+    .join('');
   const ref = isSprint
     ? '<ref name="SR">[https://www.fia.com/system/files/decision-document/{{lc:{{PAGENAMEE}}}}_-_final_sprint_classification.pdf {{PAGENAME}} - Final Sprint Classification] (PDF). Fédération Internationale de l\'Automobile.</ref>'
     : '<ref name="RR">[https://www.fia.com/system/files/decision-document/{{lc:{{PAGENAMEE}}}}_-_final_race_classification.pdf {{PAGENAME}} - Final Race Classification] (PDF). Fédération Internationale de l\'Automobile.</ref>';
@@ -348,7 +353,11 @@ The full ${label} results for the '''{{PAGENAME}}''' are outlined below:
 ! <span style="cursor:help;" title=" Points gained from race">Points</span>${rows}\n|-\n! colspan="8" | Source:${ref}\n|}`;
 }
 
-function buildPrevPositionMap<T>(items: T[] | null, getId: (item: T) => string, getPos: (item: T) => string): Record<string, number> {
+function buildPrevPositionMap<T>(
+  items: T[] | null,
+  getId: (item: T) => string,
+  getPos: (item: T) => string,
+): Record<string, number> {
   const map: Record<string, number> = {};
   for (const item of items ?? []) map[getId(item)] = parseInt(getPos(item), 10);
   return map;
@@ -381,22 +390,42 @@ export function generateStandingsWikitext(
   currentDrivers: DriverStanding[],
   prevDrivers: DriverStanding[] | null,
   currentConstructors: ConstructorStanding[],
-  prevConstructors: ConstructorStanding[] | null
+  prevConstructors: ConstructorStanding[] | null,
 ): string {
-  const prevDriverPos = buildPrevPositionMap(prevDrivers, d => d.Driver.driverId, d => d.position);
-  const prevConstPos = buildPrevPositionMap(prevConstructors, c => c.Constructor.constructorId, c => c.position);
+  const prevDriverPos = buildPrevPositionMap(
+    prevDrivers,
+    (d) => d.Driver.driverId,
+    (d) => d.position,
+  );
+  const prevConstPos = buildPrevPositionMap(
+    prevConstructors,
+    (c) => c.Constructor.constructorId,
+    (c) => c.position,
+  );
 
-  const driverRows = currentDrivers.map(ds => {
-    const label = formatDriverWikiLink(ds.Driver.givenName, ds.Driver.familyName, ds.Driver.nationality);
-    const delta = prevDrivers ? formatStandingDelta(parseInt(ds.position, 10), prevDriverPos[ds.Driver.driverId]) : '{{X}}';
-    return renderStandingRow(ds.position, label, ds.points, delta);
-  }).join('');
+  const driverRows = currentDrivers
+    .map((ds) => {
+      const label = formatDriverWikiLink(
+        ds.Driver.givenName,
+        ds.Driver.familyName,
+        ds.Driver.nationality,
+      );
+      const delta = prevDrivers
+        ? formatStandingDelta(parseInt(ds.position, 10), prevDriverPos[ds.Driver.driverId])
+        : '{{X}}';
+      return renderStandingRow(ds.position, label, ds.points, delta);
+    })
+    .join('');
 
-  const constRows = currentConstructors.map(cs => {
-    const label = getTeamTemplate(cs.Constructor.constructorId, cs.Constructor.name);
-    const delta = prevConstructors ? formatStandingDelta(parseInt(cs.position, 10), prevConstPos[cs.Constructor.constructorId]) : '{{X}}';
-    return renderStandingRow(cs.position, label, cs.points, delta);
-  }).join('');
+  const constRows = currentConstructors
+    .map((cs) => {
+      const label = getTeamTemplate(cs.Constructor.constructorId, cs.Constructor.name);
+      const delta = prevConstructors
+        ? formatStandingDelta(parseInt(cs.position, 10), prevConstPos[cs.Constructor.constructorId])
+        : '{{X}}';
+      return renderStandingRow(cs.position, label, cs.points, delta);
+    })
+    .join('');
 
   return `==Standings==
 
@@ -453,13 +482,33 @@ const COUNTRY_FLAGS: Record<string, string> = {
 };
 
 const MONTHS_FULL = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 
 const MONTHS_SHORT = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
 function getOrdinal(n: number): string {
@@ -524,7 +573,11 @@ function buildBlankGpInfobox(race: ScheduleRace, sponsorName: string, isSprint: 
 }}`;
 }
 
-export function generateBlankGPWikitext(race: ScheduleRace, drivers: Driver[], officialName?: string | null): string {
+export function generateBlankGPWikitext(
+  race: ScheduleRace,
+  drivers: Driver[],
+  officialName?: string | null,
+): string {
   const round = parseInt(race.round, 10);
   const roundText = round === 1 ? 'opening' : getOrdinal(round);
   const sponsorName = officialName || `Formula 1 [Sponsor] ${race.raceName} ${race.season}`;
@@ -616,20 +669,48 @@ export function formatMobileDate(startDateStr: string, endDateStr: string): stri
   return formatMonthDayRange(startDateStr, endDateStr, MONTHS_SHORT);
 }
 
-function renderDesktopEvents(prev: EventInfo | null, latest: EventInfo | null, next: EventInfo | null, latestLabel: string): string {
+function renderDesktopEvents(
+  prev: EventInfo | null,
+  latest: EventInfo | null,
+  next: EventInfo | null,
+  latestLabel: string,
+): string {
   const lines = ['<!-- Desktop -->', '<div class="news-events hidden">'];
-  if (prev) lines.push(`:'''Previous event:''' {{F1 GP|${prev.year}|${prev.name}}} (${prev.dateRangeDesktop})`);
-  if (latest) lines.push(`:'''${latestLabel}: {{F1 GP|${latest.year}|${latest.name}}} (${latest.dateRangeDesktop})'''`);
-  if (next) lines.push(`:'''Next event: ''' {{F1 GP|${next.year}|${next.name}}} (${next.dateRangeDesktop})`);
+  if (prev)
+    lines.push(
+      `:'''Previous event:''' {{F1 GP|${prev.year}|${prev.name}}} (${prev.dateRangeDesktop})`,
+    );
+  if (latest)
+    lines.push(
+      `:'''${latestLabel}: {{F1 GP|${latest.year}|${latest.name}}} (${latest.dateRangeDesktop})'''`,
+    );
+  if (next)
+    lines.push(
+      `:'''Next event: ''' {{F1 GP|${next.year}|${next.name}}} (${next.dateRangeDesktop})`,
+    );
   lines.push('</div>');
   return lines.join('\n');
 }
 
-function renderMobileEvents(prev: EventInfo | null, latest: EventInfo | null, next: EventInfo | null, latestLabel: string): string {
+function renderMobileEvents(
+  prev: EventInfo | null,
+  latest: EventInfo | null,
+  next: EventInfo | null,
+  latestLabel: string,
+): string {
   const lines = ['<!-- Mobile -->', '<div class="news-events" style="display: none;">'];
-  if (prev) lines.push(`:'''Previous event:''' [[${prev.year} ${prev.fullName}|${prev.name} GP]] <small>(${prev.dateRangeMobile})</small>`);
-  if (latest) lines.push(`:'''${latestLabel}: [[${latest.year} ${latest.fullName}|${latest.name} GP]] <small>(${latest.dateRangeMobile})</small>'''`);
-  if (next) lines.push(`:'''Next event: ''' [[${next.year} ${next.fullName}|${next.name} GP]] <small>(${next.dateRangeMobile})</small>`);
+  if (prev)
+    lines.push(
+      `:'''Previous event:''' [[${prev.year} ${prev.fullName}|${prev.name} GP]] <small>(${prev.dateRangeMobile})</small>`,
+    );
+  if (latest)
+    lines.push(
+      `:'''${latestLabel}: [[${latest.year} ${latest.fullName}|${latest.name} GP]] <small>(${latest.dateRangeMobile})</small>'''`,
+    );
+  if (next)
+    lines.push(
+      `:'''Next event: ''' [[${next.year} ${next.fullName}|${next.name} GP]] <small>(${next.dateRangeMobile})</small>`,
+    );
   lines.push('</div>');
   return lines.join('\n');
 }
@@ -638,7 +719,7 @@ export function generateLatestEventsWikitext(
   prev: EventInfo | null,
   latest: EventInfo | null,
   next: EventInfo | null,
-  isOngoing?: boolean
+  isOngoing?: boolean,
 ): string {
   const latestLabel = isOngoing ? 'Current event' : 'Latest event';
   return `${renderDesktopEvents(prev, latest, next, latestLabel)}\n\n${renderMobileEvents(prev, latest, next, latestLabel)}`;
@@ -665,17 +746,37 @@ function getTeamWikiName(constructor: any): string {
 }
 
 export function generateCareerPointsWikitext(standings: DriverStanding[]): string {
-  const maxLen = Math.max(...standings.map(s => getDriverWikiName(s.Driver).length));
-  const rows = standings.map(s => `|${getDriverWikiName(s.Driver).padEnd(maxLen, ' ')} = ${s.points}`);
-  return ['{{#switch:{{{1}}}', ...rows, '|#default = 0', '}}<noinclude>[[Category:Career Results Templates]][[Category:2026 Results Templates]]</noinclude>'].join('\n');
+  const maxLen = Math.max(...standings.map((s) => getDriverWikiName(s.Driver).length));
+  const rows = standings.map(
+    (s) => `|${getDriverWikiName(s.Driver).padEnd(maxLen, ' ')} = ${s.points}`,
+  );
+  return [
+    '{{#switch:{{{1}}}',
+    ...rows,
+    '|#default = 0',
+    '}}<noinclude>[[Category:Career Results Templates]][[Category:2026 Results Templates]]</noinclude>',
+  ].join('\n');
 }
 
 export function generateCareerPositionWikitext(standings: DriverStanding[]): string {
-  const rows = standings.map((s, idx) => `|${getOrdinal(idx + 1).padEnd(6, ' ')} = ${getDriverWikiName(s.Driver)}`);
-  return ['{{#switch:{{{1}}}', ...rows, '|#default = ', '}}<noinclude>[[Category:Career Results Templates]][[Category:2026 Results Templates]]</noinclude>'].join('\n');
+  const rows = standings.map(
+    (s, idx) => `|${getOrdinal(idx + 1).padEnd(6, ' ')} = ${getDriverWikiName(s.Driver)}`,
+  );
+  return [
+    '{{#switch:{{{1}}}',
+    ...rows,
+    '|#default = ',
+    '}}<noinclude>[[Category:Career Results Templates]][[Category:2026 Results Templates]]</noinclude>',
+  ].join('\n');
 }
 
 export function generateCareerTeamPositionWikitext(standings: ConstructorStanding[]): string {
-  const rows = standings.map((s, idx) => `|${getOrdinal(idx + 1).padEnd(6, ' ')} = ${getTeamWikiName(s.Constructor)}`);
-  return ['{{#switch:{{{1}}}', ...rows, '}}<noinclude>[[Category:2026 Results Templates]]</noinclude>'].join('\n');
+  const rows = standings.map(
+    (s, idx) => `|${getOrdinal(idx + 1).padEnd(6, ' ')} = ${getTeamWikiName(s.Constructor)}`,
+  );
+  return [
+    '{{#switch:{{{1}}}',
+    ...rows,
+    '}}<noinclude>[[Category:2026 Results Templates]]</noinclude>',
+  ].join('\n');
 }

@@ -18,7 +18,10 @@ function assert(condition: boolean, message: string): void {
 const latest = 12;
 
 assert(isCareerStandingsOwnerRound(12, latest), 'latest concluded round owns Career standings');
-assert(!isCareerStandingsOwnerRound(11, latest), 'prior concluded round does not own Career standings');
+assert(
+  !isCareerStandingsOwnerRound(11, latest),
+  'prior concluded round does not own Career standings',
+);
 assert(!isCareerStandingsOwnerRound(12, 0), 'no owner when latest concluded is unknown');
 
 assert(
@@ -28,7 +31,7 @@ assert(
     latestConcludedRound: latest,
     standingsSourceRound: '12',
   }),
-  'prior round must not treat latest standings as behind (flip-flop root cause)'
+  'prior round must not treat latest standings as behind (flip-flop root cause)',
 );
 
 assert(
@@ -38,7 +41,7 @@ assert(
     latestConcludedRound: latest,
     standingsSourceRound: '11',
   }),
-  'latest round is behind when source is prior round'
+  'latest round is behind when source is prior round',
 );
 
 assert(
@@ -48,7 +51,7 @@ assert(
     latestConcludedRound: latest,
     standingsSourceRound: null,
   }),
-  'latest round is behind when source round is unknown'
+  'latest round is behind when source round is unknown',
 );
 
 assert(
@@ -58,7 +61,7 @@ assert(
     latestConcludedRound: latest,
     standingsSourceRound: '12',
   }),
-  'latest round is current when source matches'
+  'latest round is current when source matches',
 );
 
 assert(
@@ -68,7 +71,7 @@ assert(
     latestConcludedRound: latest,
     standingsSourceRound: '11',
   }),
-  'non-concluded race is never behind'
+  'non-concluded race is never behind',
 );
 
 assert(
@@ -79,7 +82,7 @@ assert(
     careerStandingsBehind: false,
     allowContentRepair: false,
   }),
-  'prior round GP template update must not sync Career Points/Position/Team_Position'
+  'prior round GP template update must not sync Career Points/Position/Team_Position',
 );
 
 assert(
@@ -90,7 +93,7 @@ assert(
     careerStandingsBehind: true,
     allowContentRepair: false,
   }),
-  'latest round syncs when Career standings are behind'
+  'latest round syncs when Career standings are behind',
 );
 
 assert(
@@ -101,7 +104,7 @@ assert(
     careerStandingsBehind: false,
     allowContentRepair: false,
   }),
-  'latest round syncs after GP template update'
+  'latest round syncs after GP template update',
 );
 
 assert(
@@ -112,7 +115,7 @@ assert(
     careerStandingsBehind: false,
     allowContentRepair: true,
   }),
-  'latest round syncs during content repair window'
+  'latest round syncs during content repair window',
 );
 
 console.log('PASS: career standings owner / multi-round flip-flop guards');

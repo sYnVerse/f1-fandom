@@ -50,7 +50,7 @@ function canCacheTestDrivers(kv: any, testDrivers: TestDriverEntry[]): boolean {
 export async function saveCachedTestDrivers(
   kv: any,
   round: number,
-  testDrivers: TestDriverEntry[]
+  testDrivers: TestDriverEntry[],
 ): Promise<void> {
   if (!canCacheTestDrivers(kv, testDrivers)) return;
   await trackedKvPut(kv, testDriversCacheKey(round), JSON.stringify(testDrivers));
@@ -58,7 +58,7 @@ export async function saveCachedTestDrivers(
 
 export function mergeTestDriverCaches(
   primary: TestDriverEntry[],
-  secondary: TestDriverEntry[]
+  secondary: TestDriverEntry[],
 ): TestDriverEntry[] {
   const map = new Map<string, TestDriverEntry>();
   const consider = (td: TestDriverEntry) => {
@@ -73,7 +73,7 @@ export function mergeTestDriverCaches(
   secondary.forEach(consider);
   primary.forEach(consider);
   return Array.from(map.values()).sort(
-    (a, b) => parseInt(a.number || '999', 10) - parseInt(b.number || '999', 10)
+    (a, b) => parseInt(a.number || '999', 10) - parseInt(b.number || '999', 10),
   );
 }
 
@@ -88,17 +88,26 @@ export interface CareerResultsTdSyncOptions {
   getSession: () => Promise<any>;
 }
 
-export async function syncCareerResultsTestDrivers(opts: CareerResultsTdSyncOptions): Promise<boolean> {
+export async function syncCareerResultsTestDrivers(
+  opts: CareerResultsTdSyncOptions,
+): Promise<boolean> {
   if (opts.testDrivers.length === 0 || isWeakTestDriverList(opts.testDrivers)) return false;
 
   const gpTitle = `Template:Career Results/${opts.year} ${opts.raceName}`;
   let gpWikitext = '';
   try {
     const pageInfo = await getPageContent(
-      opts.domain, gpTitle, undefined, opts.apiEndpoint, opts.proxySecret, opts.kvState
+      opts.domain,
+      gpTitle,
+      undefined,
+      opts.apiEndpoint,
+      opts.proxySecret,
+      opts.kvState,
     );
     if (!pageInfo.exists) {
-      console.log(`  Career Results template ${gpTitle} does not exist yet; skipping test-driver TD sync.`);
+      console.log(
+        `  Career Results template ${gpTitle} does not exist yet; skipping test-driver TD sync.`,
+      );
       return false;
     }
     gpWikitext = pageInfo.content;
@@ -109,16 +118,24 @@ export async function syncCareerResultsTestDrivers(opts: CareerResultsTdSyncOpti
 
   const { updatedWikitext, changed } = addTestDriversToCareerResults(gpWikitext, opts.testDrivers);
   if (!changed) {
-    console.log(`  Career Results template already includes test drivers (${opts.testDrivers.map(td => td.name).join(', ')}).`);
+    console.log(
+      `  Career Results template already includes test drivers (${opts.testDrivers.map((td) => td.name).join(', ')}).`,
+    );
     return false;
   }
 
   const session = await opts.getSession();
   await editPage(
-    opts.domain, session, gpTitle, updatedWikitext,
-    'Automated test driver update for Career Results', opts.apiEndpoint
+    opts.domain,
+    session,
+    gpTitle,
+    updatedWikitext,
+    'Automated test driver update for Career Results',
+    opts.apiEndpoint,
   );
-  console.log(`  Updated Career Results template with test drivers: ${opts.testDrivers.map(td => td.name).join(', ')}.`);
+  console.log(
+    `  Updated Career Results template with test drivers: ${opts.testDrivers.map((td) => td.name).join(', ')}.`,
+  );
   return true;
 }
 
@@ -139,7 +156,7 @@ function driverStandingWikiName(driver: any): string {
 
 async function fetchIfMissingStandings<T>(
   existing: T[],
-  loader: () => Promise<T[]>
+  loader: () => Promise<T[]>,
 ): Promise<{ rows: T[]; loaded: boolean }> {
   if (existing.length > 0) return { rows: existing, loaded: true };
   const rows = await loader().catch(() => [] as T[]);
@@ -149,7 +166,7 @@ async function fetchIfMissingStandings<T>(
 async function fetchStandingsForSync(
   year: number,
   apiCtx: F1ApiContext | undefined,
-  options?: CareerStandingsSyncOptions
+  options?: CareerStandingsSyncOptions,
 ): Promise<{
   driverStandings: any[];
   constructorStandings: any[];
@@ -157,13 +174,11 @@ async function fetchStandingsForSync(
   constructorFromRound: boolean;
 }> {
   const expectedRound = options?.expectedRound;
-  const driver = await fetchIfMissingStandings(
-    options?.driverStandings ?? [],
-    () => getDriverStandings(year, expectedRound, apiCtx)
+  const driver = await fetchIfMissingStandings(options?.driverStandings ?? [], () =>
+    getDriverStandings(year, expectedRound, apiCtx),
   );
-  const ctor = await fetchIfMissingStandings(
-    options?.constructorStandings ?? [],
-    () => getConstructorStandings(year, expectedRound, apiCtx)
+  const ctor = await fetchIfMissingStandings(options?.constructorStandings ?? [], () =>
+    getConstructorStandings(year, expectedRound, apiCtx),
   );
   return {
     driverStandings: driver.rows,
@@ -176,7 +191,7 @@ async function fetchStandingsForSync(
 async function fetchSeasonRaceResults(
   year: number,
   expectedRound: number,
-  apiCtx?: F1ApiContext
+  apiCtx?: F1ApiContext,
 ): Promise<any[]> {
   const results: any[] = [];
   console.log(`Fetching race results rounds 1–${expectedRound} for stint points split...`);
@@ -200,7 +215,12 @@ interface StandingsPageEditArgs {
 async function syncSimpleStandingsPage(args: StandingsPageEditArgs): Promise<void> {
   const { env, domain, getSession, pageTitle, pageKey, wikitext, summary } = args;
   const page = await getPageContent(
-    domain, pageTitle, undefined, env.WIKI_API_ENDPOINT, env.PROXY_SECRET, env.F1_WIKI_STATE
+    domain,
+    pageTitle,
+    undefined,
+    env.WIKI_API_ENDPOINT,
+    env.PROXY_SECRET,
+    env.F1_WIKI_STATE,
   );
   const kvKey = careerStandingsKey(pageKey);
   if (page.exists && page.content.trim() === wikitext.trim()) {
@@ -226,14 +246,23 @@ async function syncCareerPointsPage(args: {
   seasonRaceResults: any[];
 }): Promise<void> {
   const pageTitle = 'Template:Career_Results/Points/2026';
-  const pointsRows = buildCareerPointsRows(args.driverStandings, args.registry, args.seasonRaceResults);
+  const pointsRows = buildCareerPointsRows(
+    args.driverStandings,
+    args.registry,
+    args.seasonRaceResults,
+  );
   const page = await getPageContent(
-    args.domain, pageTitle, undefined, args.env.WIKI_API_ENDPOINT, args.env.PROXY_SECRET, args.env.F1_WIKI_STATE
+    args.domain,
+    pageTitle,
+    undefined,
+    args.env.WIKI_API_ENDPOINT,
+    args.env.PROXY_SECRET,
+    args.env.F1_WIKI_STATE,
   );
   const { wikitext, changed } = mergeCareerPointsWikitext(
     page.content || '',
     pointsRows,
-    args.driverStandings.map((s: any) => driverStandingWikiName(s.Driver))
+    args.driverStandings.map((s: any) => driverStandingWikiName(s.Driver)),
   );
   const kvKey = careerStandingsKey('points');
   if (page.exists && !changed) {
@@ -243,8 +272,12 @@ async function syncCareerPointsPage(args: {
   }
   const session = await args.getSession();
   await editPage(
-    args.domain, session, pageTitle, wikitext,
-    'Automated update of driver career points template (stint-aware)', args.env.WIKI_API_ENDPOINT
+    args.domain,
+    session,
+    pageTitle,
+    wikitext,
+    'Automated update of driver career points template (stint-aware)',
+    args.env.WIKI_API_ENDPOINT,
   );
   await markKvSynced(args.env.F1_WIKI_STATE, kvKey);
   console.log(`Successfully updated ${pageTitle}!`);
@@ -262,28 +295,40 @@ async function buildStandingsSyncTasks(args: {
 }): Promise<Promise<void>[]> {
   const tasks: Promise<void>[] = [];
   if (args.syncDrivers) {
-    tasks.push(syncCareerPointsPage({
-      env: args.env, domain: args.domain, getSession: args.getSession,
-      driverStandings: args.fetched.driverStandings,
-      registry: args.registry,
-      seasonRaceResults: args.seasonRaceResults,
-    }));
-    tasks.push(syncSimpleStandingsPage({
-      env: args.env, domain: args.domain, getSession: args.getSession,
-      pageTitle: 'Template:Career_Results/Position/2026',
-      pageKey: 'position',
-      wikitext: generateCareerPositionWikitext(args.fetched.driverStandings),
-      summary: 'Automated update of driver career positions template',
-    }));
+    tasks.push(
+      syncCareerPointsPage({
+        env: args.env,
+        domain: args.domain,
+        getSession: args.getSession,
+        driverStandings: args.fetched.driverStandings,
+        registry: args.registry,
+        seasonRaceResults: args.seasonRaceResults,
+      }),
+    );
+    tasks.push(
+      syncSimpleStandingsPage({
+        env: args.env,
+        domain: args.domain,
+        getSession: args.getSession,
+        pageTitle: 'Template:Career_Results/Position/2026',
+        pageKey: 'position',
+        wikitext: generateCareerPositionWikitext(args.fetched.driverStandings),
+        summary: 'Automated update of driver career positions template',
+      }),
+    );
   }
   if (args.syncConstructors) {
-    tasks.push(syncSimpleStandingsPage({
-      env: args.env, domain: args.domain, getSession: args.getSession,
-      pageTitle: 'Template:Career_Results/Team_Position/2026',
-      pageKey: 'team_position',
-      wikitext: generateCareerTeamPositionWikitext(args.fetched.constructorStandings),
-      summary: 'Automated update of constructor career positions template',
-    }));
+    tasks.push(
+      syncSimpleStandingsPage({
+        env: args.env,
+        domain: args.domain,
+        getSession: args.getSession,
+        pageTitle: 'Template:Career_Results/Team_Position/2026',
+        pageKey: 'team_position',
+        wikitext: generateCareerTeamPositionWikitext(args.fetched.constructorStandings),
+        summary: 'Automated update of constructor career positions template',
+      }),
+    );
   }
   return tasks;
 }
@@ -291,24 +336,28 @@ async function buildStandingsSyncTasks(args: {
 function shouldRecordStandingsRound(
   expectedRound: number | undefined,
   fetched: Awaited<ReturnType<typeof fetchStandingsForSync>>,
-  kv: any
+  kv: any,
 ): boolean {
-  return Boolean(expectedRound) && fetched.driverFromRound && fetched.constructorFromRound && Boolean(kv);
+  return (
+    Boolean(expectedRound) && fetched.driverFromRound && fetched.constructorFromRound && Boolean(kv)
+  );
 }
 
 function resolveStandingsSyncFlags(
   expectedRound: number | undefined,
-  fetched: Awaited<ReturnType<typeof fetchStandingsForSync>>
+  fetched: Awaited<ReturnType<typeof fetchStandingsForSync>>,
 ): { syncDrivers: boolean; syncConstructors: boolean } {
   const syncDrivers = expectedRound ? fetched.driverFromRound : fetched.driverStandings.length > 0;
-  const syncConstructors = expectedRound ? fetched.constructorFromRound : fetched.constructorStandings.length > 0;
+  const syncConstructors = expectedRound
+    ? fetched.constructorFromRound
+    : fetched.constructorStandings.length > 0;
   return { syncDrivers, syncConstructors };
 }
 
 async function maybeFetchSeasonResults(
   expectedRound: number | undefined,
   registry: TeamDriversRegistry | null,
-  apiCtx?: F1ApiContext
+  apiCtx?: F1ApiContext,
 ): Promise<any[]> {
   if (!expectedRound || !registry) return [];
   return fetchSeasonRaceResults(2026, expectedRound, apiCtx);
@@ -318,7 +367,7 @@ export async function syncCareerStandingsTemplates(
   env: any,
   getSession: () => Promise<any>,
   apiCtx?: F1ApiContext,
-  options?: CareerStandingsSyncOptions
+  options?: CareerStandingsSyncOptions,
 ): Promise<void> {
   const domain = env.DEFAULT_WIKI_DOMAIN || 'f1.fandom.com';
   const expectedRound = options?.expectedRound;
@@ -330,7 +379,14 @@ export async function syncCareerStandingsTemplates(
     const registry = options?.teamDriversRegistry ?? null;
     const seasonRaceResults = await maybeFetchSeasonResults(expectedRound, registry, apiCtx);
     const tasks = await buildStandingsSyncTasks({
-      env, domain, getSession, fetched, syncDrivers, syncConstructors, registry, seasonRaceResults,
+      env,
+      domain,
+      getSession,
+      fetched,
+      syncDrivers,
+      syncConstructors,
+      registry,
+      seasonRaceResults,
     });
     await Promise.all(tasks);
     if (shouldRecordStandingsRound(expectedRound, fetched, env.F1_WIKI_STATE)) {
@@ -353,12 +409,18 @@ interface SingleStatsSyncArgs {
 }
 
 async function syncSingleStatsTemplate(args: SingleStatsSyncArgs): Promise<boolean> {
-  const { env, domain, getSession, round, templateName, cumulativeStats, raceName, winnerCode } = args;
+  const { env, domain, getSession, round, templateName, cumulativeStats, raceName, winnerCode } =
+    args;
   const pageTitle = `Template:Stats/${templateName}`;
   const templateKvKey = statsTemplateKey(round, templateName);
 
   const pageInfo = await getPageContent(
-    domain, pageTitle, undefined, env.WIKI_API_ENDPOINT, env.PROXY_SECRET, env.F1_WIKI_STATE
+    domain,
+    pageTitle,
+    undefined,
+    env.WIKI_API_ENDPOINT,
+    env.PROXY_SECRET,
+    env.F1_WIKI_STATE,
   ).catch(() => ({ exists: false, content: '' }));
   if (!pageInfo.exists) {
     console.warn(`Template ${pageTitle} does not exist. Skipping.`);
@@ -369,7 +431,7 @@ async function syncSingleStatsTemplate(args: SingleStatsSyncArgs): Promise<boole
     templateName,
     pageInfo.content,
     cumulativeStats,
-    raceName ? { year: 2026, raceName, winnerCode } : undefined
+    raceName ? { year: 2026, raceName, winnerCode } : undefined,
   );
   if (pageInfo.content.trim() === prepared.wikitext.trim()) {
     await markKvSynced(env.F1_WIKI_STATE, templateKvKey);
@@ -382,9 +444,12 @@ async function syncSingleStatsTemplate(args: SingleStatsSyncArgs): Promise<boole
   try {
     const session = await getSession();
     await editPage(
-      domain, session, pageTitle, prepared.wikitext,
+      domain,
+      session,
+      pageTitle,
+      prepared.wikitext,
       `Automated stats update up to 2026 Round ${round} (${raceName || `Round ${round}`})`,
-      env.WIKI_API_ENDPOINT
+      env.WIKI_API_ENDPOINT,
     );
     await markKvSynced(env.F1_WIKI_STATE, templateKvKey);
     return true;
@@ -395,14 +460,25 @@ async function syncSingleStatsTemplate(args: SingleStatsSyncArgs): Promise<boole
 }
 
 const BASE_STATS_TEMPLATES = [
-  'Distance', 'DistanceLed', 'Entries', 'FastestLaps', 'FrontRows',
-  'Laps', 'LapsLed', 'Podiums', 'Points', 'Poles', 'RacesLed', 'Starts', 'Wins',
-  'Doubles', 'HatTricks', 'Grand Chelems',
+  'Distance',
+  'DistanceLed',
+  'Entries',
+  'FastestLaps',
+  'FrontRows',
+  'Laps',
+  'LapsLed',
+  'Podiums',
+  'Points',
+  'Poles',
+  'RacesLed',
+  'Starts',
+  'Wins',
+  'Doubles',
+  'HatTricks',
+  'Grand Chelems',
 ];
 
-const SPRINT_STATS_TEMPLATES = [
-  'SprintFastestLaps', 'SprintPodiums', 'SprintPoles', 'SprintWins',
-];
+const SPRINT_STATS_TEMPLATES = ['SprintFastestLaps', 'SprintPodiums', 'SprintPoles', 'SprintWins'];
 
 function buildStatsTemplateList(isSprintWeekend: boolean, isFinalRound: boolean): string[] {
   const templates = [...BASE_STATS_TEMPLATES];
@@ -414,17 +490,20 @@ function buildStatsTemplateList(isSprintWeekend: boolean, isFinalRound: boolean)
 async function resolveWinnerCode(
   round: number,
   apiCtx?: F1ApiContext,
-  prefetchedGpResults?: any[]
+  prefetchedGpResults?: any[],
 ): Promise<string> {
   try {
-    const results = prefetchedGpResults ?? await getRaceResult(2026, round, false, apiCtx);
+    const results = prefetchedGpResults ?? (await getRaceResult(2026, round, false, apiCtx));
     return results[0]?.driver?.code || 'VER';
   } catch {
     return 'VER';
   }
 }
 
-export async function runInPool<T>(tasks: (() => Promise<T>)[], concurrencyLimit: number): Promise<T[]> {
+export async function runInPool<T>(
+  tasks: (() => Promise<T>)[],
+  concurrencyLimit: number,
+): Promise<T[]> {
   const results: T[] = [];
   let index = 0;
   async function worker(): Promise<void> {
@@ -433,7 +512,9 @@ export async function runInPool<T>(tasks: (() => Promise<T>)[], concurrencyLimit
       results[currentIndex] = await tasks[currentIndex]();
     }
   }
-  const workers = Array(Math.min(concurrencyLimit, tasks.length)).fill(null).map(() => worker());
+  const workers = Array(Math.min(concurrencyLimit, tasks.length))
+    .fill(null)
+    .map(() => worker());
   await Promise.all(workers);
   return results;
 }
@@ -462,8 +543,9 @@ export async function syncStatsTemplates(opts: StatsTemplatesSyncOptions): Promi
       ctx: opts.apiCtx,
       schedule: opts.schedule,
     });
-    const seasonSchedule = opts.schedule ?? await getSchedule(2026, opts.apiCtx);
-    const raceName = seasonSchedule.find(r => parseInt(r.round, 10) === opts.round)?.raceName || '';
+    const seasonSchedule = opts.schedule ?? (await getSchedule(2026, opts.apiCtx));
+    const raceName =
+      seasonSchedule.find((r) => parseInt(r.round, 10) === opts.round)?.raceName || '';
     const winnerCode = await resolveWinnerCode(opts.round, opts.apiCtx, opts.prefetchedGpResults);
     const templates = buildStatsTemplateList(opts.isSprintWeekend, opts.isFinalRound);
 
@@ -473,17 +555,18 @@ export async function syncStatsTemplates(opts: StatsTemplatesSyncOptions): Promi
       return session;
     };
 
-    const tasks = templates.map(templateName => () =>
-      syncSingleStatsTemplate({
-        env: opts.env,
-        domain,
-        getSession: getSessionLocal,
-        round: opts.round,
-        templateName,
-        cumulativeStats,
-        raceName,
-        winnerCode,
-      })
+    const tasks = templates.map(
+      (templateName) => () =>
+        syncSingleStatsTemplate({
+          env: opts.env,
+          domain,
+          getSession: getSessionLocal,
+          round: opts.round,
+          templateName,
+          cumulativeStats,
+          raceName,
+          winnerCode,
+        }),
     );
     await runInPool(tasks, 7);
   } catch (e: any) {

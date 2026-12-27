@@ -37,19 +37,34 @@ function expectThrow(fn: () => void, name: string): void {
 }
 
 // --- Practice URL allowlist ---
-const goodPractice =
-  'https://www.formula1.com/en/results/2026/races/1279/australia/practice/1';
-assert(
-  assertAllowedPracticeSessionUrl(goodPractice) === goodPractice,
-  'good practice URL'
-);
+const goodPractice = 'https://www.formula1.com/en/results/2026/races/1279/australia/practice/1';
+assert(assertAllowedPracticeSessionUrl(goodPractice) === goodPractice, 'good practice URL');
 console.log('PASS allow practice URL');
 
-expectThrow(() => assertAllowedPracticeSessionUrl('https://example.com/en/results/2026/races/1/x/practice/1'), 'example.com practice');
-expectThrow(() => assertAllowedPracticeSessionUrl('https://www.formula1.com.evil.com/en/results/2026/races/1/x/practice/1'), 'suffix lookalike');
-expectThrow(() => assertAllowedPracticeSessionUrl('http://www.formula1.com/en/results/2026/races/1/x/practice/1'), 'http practice');
-expectThrow(() => assertAllowedPracticeSessionUrl('https://www.formula1.com/en/latest/article/foo'), 'non-practice path');
-expectThrow(() => assertAllowedPracticeSessionUrl('https://127.0.0.1/en/results/2026/races/1/x/practice/1'), 'IP practice');
+expectThrow(
+  () => assertAllowedPracticeSessionUrl('https://example.com/en/results/2026/races/1/x/practice/1'),
+  'example.com practice',
+);
+expectThrow(
+  () =>
+    assertAllowedPracticeSessionUrl(
+      'https://www.formula1.com.evil.com/en/results/2026/races/1/x/practice/1',
+    ),
+  'suffix lookalike',
+);
+expectThrow(
+  () =>
+    assertAllowedPracticeSessionUrl('http://www.formula1.com/en/results/2026/races/1/x/practice/1'),
+  'http practice',
+);
+expectThrow(
+  () => assertAllowedPracticeSessionUrl('https://www.formula1.com/en/latest/article/foo'),
+  'non-practice path',
+);
+expectThrow(
+  () => assertAllowedPracticeSessionUrl('https://127.0.0.1/en/results/2026/races/1/x/practice/1'),
+  'IP practice',
+);
 
 // --- Wiki host (publish domain) ---
 const hosts = resolveAllowedWikiHosts({ DEFAULT_WIKI_DOMAIN: 'f1.fandom.com' });
@@ -69,21 +84,28 @@ assertAllowedStatsTemplateNames(['Wins', 'Poles']);
 expectThrow(() => assertAllowedStatsTemplateNames(['NotARealTemplate']), 'bad stats name');
 
 assertPublishTextSize('hello');
-expectThrow(() => assertPublishTextSize('x'.repeat(MAX_PUBLISH_WIKITEXT_CHARS + 1)), 'oversized text');
+expectThrow(
+  () => assertPublishTextSize('x'.repeat(MAX_PUBLISH_WIKITEXT_CHARS + 1)),
+  'oversized text',
+);
 
 // Credentials: must match configured bot when secrets set
 const matched = resolvePublishCredentials(
   { WIKI_BOT_USERNAME: 'Bot', WIKI_BOT_PASSWORD: 'secret', DEFAULT_WIKI_DOMAIN: 'f1.fandom.com' },
-  { domain: 'f1.fandom.com', username: 'Bot', password: 'secret' }
+  { domain: 'f1.fandom.com', username: 'Bot', password: 'secret' },
 );
 assert(matched.username === 'Bot', 'matched bot user');
 expectThrow(
   () =>
     resolvePublishCredentials(
-      { WIKI_BOT_USERNAME: 'Bot', WIKI_BOT_PASSWORD: 'secret', DEFAULT_WIKI_DOMAIN: 'f1.fandom.com' },
-      { domain: 'f1.fandom.com', username: 'Other', password: 'secret' }
+      {
+        WIKI_BOT_USERNAME: 'Bot',
+        WIKI_BOT_PASSWORD: 'secret',
+        DEFAULT_WIKI_DOMAIN: 'f1.fandom.com',
+      },
+      { domain: 'f1.fandom.com', username: 'Other', password: 'secret' },
     ),
-  'mismatched bot user'
+  'mismatched bot user',
 );
 expectThrow(
   () =>
@@ -94,9 +116,9 @@ expectThrow(
         DASHBOARD_OWNER_TOKEN: 'owner-secret',
         DEFAULT_WIKI_DOMAIN: 'f1.fandom.com',
       },
-      { domain: 'f1.fandom.com', username: 'Bot', password: 'secret' }
+      { domain: 'f1.fandom.com', username: 'Bot', password: 'secret' },
     ),
-  'missing owner token'
+  'missing owner token',
 );
 
 // --- Wikitext sanitize ---
@@ -121,12 +143,21 @@ const injectionCases = [
 for (const raw of injectionCases) {
   const plain = sanitizeWikiPlain(raw);
   const time = sanitizeWikiTimeOrStatus(raw);
-  assert(!plain.includes('<') && !plain.includes('>'), `plain no brackets: ${JSON.stringify(raw)} -> ${JSON.stringify(plain)}`);
-  assert(!time.includes('<') && !time.includes('>'), `time no brackets: ${JSON.stringify(raw)} -> ${JSON.stringify(time)}`);
+  assert(
+    !plain.includes('<') && !plain.includes('>'),
+    `plain no brackets: ${JSON.stringify(raw)} -> ${JSON.stringify(plain)}`,
+  );
+  assert(
+    !time.includes('<') && !time.includes('>'),
+    `time no brackets: ${JSON.stringify(raw)} -> ${JSON.stringify(time)}`,
+  );
 }
 const injectedTime = sanitizeWikiTimeOrStatus('1:23.456<img src=x onerror=1>');
 assert(injectedTime.startsWith('1:23.456'), `time keeps leading lap time: ${injectedTime}`);
-assert(!injectedTime.includes('<') && !injectedTime.includes('>'), 'injected time has no angle brackets');
+assert(
+  !injectedTime.includes('<') && !injectedTime.includes('>'),
+  'injected time has no angle brackets',
+);
 console.log('PASS wikitext sanitize');
 
 console.log('verify-security-hardening: all assertions passed');

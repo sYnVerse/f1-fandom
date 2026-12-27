@@ -23,7 +23,7 @@ const ROUND_TO_STATS_F1_SLUG: Record<number, string> = {
   19: 'sao-paulo',
   20: 'las-vegas',
   21: 'qatar',
-  22: 'abou-dhabi'
+  22: 'abou-dhabi',
 };
 
 export interface StatsF1DriverResult {
@@ -62,7 +62,9 @@ function lastToken(value: string): string {
 }
 
 function matchesSainzAlias(wikiName: string, normStats: string, lastStatsToken: string): boolean {
-  return wikiName === 'Carlos Sainz, Jr.' && (lastStatsToken === 'sainz' || normStats.includes('sainz'));
+  return (
+    wikiName === 'Carlos Sainz, Jr.' && (lastStatsToken === 'sainz' || normStats.includes('sainz'))
+  );
 }
 
 // Map StatsF1 driver name to our driver ID
@@ -85,7 +87,9 @@ export function findDriverId(statsF1Name: string): string | null {
   const lastStatsToken = lastToken(normStats);
   const byLastName = entries.find(([, wikiName]) => {
     const lastWikiToken = lastToken(normalizeName(wikiName));
-    return lastStatsToken === lastWikiToken || matchesSainzAlias(wikiName, normStats, lastStatsToken);
+    return (
+      lastStatsToken === lastWikiToken || matchesSainzAlias(wikiName, normStats, lastStatsToken)
+    );
   });
   return byLastName ? byLastName[0] : null;
 }
@@ -103,7 +107,9 @@ function resolveStatsF1Status(pos: string, statusRaw: string): string {
 }
 
 function isHeaderTableRow(rowContent: string): boolean {
-  return rowContent.includes('<thead>') || rowContent.includes('Pos ') || rowContent.includes('Driver ');
+  return (
+    rowContent.includes('<thead>') || rowContent.includes('Pos ') || rowContent.includes('Driver ')
+  );
 }
 
 function extractTableCells(rowContent: string): string[] {
@@ -164,8 +170,9 @@ export async function getStatsF1Results(round: number): Promise<StatsF1DriverRes
 
   const res = await fetch(url, {
     headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    }
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    },
   });
 
   if (!res.ok) {
@@ -195,7 +202,7 @@ function positionsMatch({ jolpiPos, statsF1Pos }: PositionPair): boolean {
 function collectJolpiMismatches(
   jolpiEntry: any,
   statsF1Map: Map<string, StatsF1DriverResult>,
-  mismatches: string[]
+  mismatches: string[],
 ): void {
   const driverId = jolpiEntry.driver.driverId;
   const wikiName = driverIdToWikiName[driverId] || driverId;
@@ -204,19 +211,25 @@ function collectJolpiMismatches(
 
   const sResult = statsF1Map.get(driverId);
   if (!sResult) {
-    mismatches.push(`Driver ${wikiName} (${driverId}) is present in Jolpi results but missing in StatsF1.`);
+    mismatches.push(
+      `Driver ${wikiName} (${driverId}) is present in Jolpi results but missing in StatsF1.`,
+    );
     return;
   }
 
   if (!positionsMatch({ jolpiPos: jPos, statsF1Pos: sResult.position })) {
-    mismatches.push(`${wikiName} position mismatch: Jolpi="${jPos}", StatsF1="${sResult.position}"`);
+    mismatches.push(
+      `${wikiName} position mismatch: Jolpi="${jPos}", StatsF1="${sResult.position}"`,
+    );
   }
   if (jPts !== sResult.points) {
     mismatches.push(`${wikiName} points mismatch: Jolpi=${jPts}, StatsF1=${sResult.points}`);
   }
 }
 
-function buildStatsF1ResultMap(statsF1Results: StatsF1DriverResult[]): Map<string, StatsF1DriverResult> {
+function buildStatsF1ResultMap(
+  statsF1Results: StatsF1DriverResult[],
+): Map<string, StatsF1DriverResult> {
   const map = new Map<string, StatsF1DriverResult>();
   for (const entry of statsF1Results) {
     if (entry.driverId) map.set(entry.driverId, entry);
@@ -226,12 +239,12 @@ function buildStatsF1ResultMap(statsF1Results: StatsF1DriverResult[]): Map<strin
 
 function collectMissingInJolpi(
   jolpiResults: any[],
-  statsF1Results: StatsF1DriverResult[]
+  statsF1Results: StatsF1DriverResult[],
 ): string[] {
-  const jolpiDriverIds = new Set(jolpiResults.map(j => j.driver.driverId));
+  const jolpiDriverIds = new Set(jolpiResults.map((j) => j.driver.driverId));
   return statsF1Results
-    .filter(s => s.driverId && !jolpiDriverIds.has(s.driverId))
-    .map(s => {
+    .filter((s) => s.driverId && !jolpiDriverIds.has(s.driverId))
+    .map((s) => {
       const id = s.driverId as string;
       const wikiName = driverIdToWikiName[id] || s.driverName;
       return `Driver ${wikiName} (${id}) is present in StatsF1 results but missing in Jolpi.`;
@@ -241,7 +254,7 @@ function collectMissingInJolpi(
 // Compare Jolpi API results against StatsF1 results
 export function verifyResults(
   jolpiResults: any[],
-  statsF1Results: StatsF1DriverResult[]
+  statsF1Results: StatsF1DriverResult[],
 ): { success: boolean; mismatches: string[] } {
   if (jolpiResults.length === 0 && statsF1Results.length === 0) {
     return { success: true, mismatches: [] };
@@ -249,7 +262,9 @@ export function verifyResults(
   if (jolpiResults.length === 0 || statsF1Results.length === 0) {
     return {
       success: false,
-      mismatches: [`Result counts mismatch: Jolpi=${jolpiResults.length}, StatsF1=${statsF1Results.length}`],
+      mismatches: [
+        `Result counts mismatch: Jolpi=${jolpiResults.length}, StatsF1=${statsF1Results.length}`,
+      ],
     };
   }
 
