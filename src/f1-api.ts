@@ -12,7 +12,7 @@ import { extractPdfText } from './fia-pdf-parser';
 import { assertAllowedPracticeSessionUrl } from './url-allowlist';
 import {
   constructorFromSeasonRoster,
-  convertOpenF1PracticeResults,
+  convertOpenF1PracticeResults as convertOpenF1PracticeResultsRaw,
   fetchOpenF1Json,
   fetchOpenF1PracticeSession,
   formatOpenF1PracticeTime,
@@ -38,7 +38,6 @@ export {
   F1ApiContext,
   ACTIVE_F1_SEASON,
   invalidateSeasonStandingsCache,
-  convertOpenF1PracticeResults,
   fetchOpenF1Json,
   formatOpenF1PracticeTime,
   formatOpenF1SessionSegmentTime,
@@ -1017,6 +1016,14 @@ export async function getDriverConstructor(
   return resolveSingleDriverConstructor(driverId, currentDrivers, prevDrivers);
 }
 
+export function convertOpenF1PracticeResults(
+  results: OpenF1PracticeSessionResult[],
+  sessionDrivers: OpenF1SessionDriver[],
+  drivers: Driver[]
+): Record<string, PracticeSessionData> {
+  return convertOpenF1PracticeResultsRaw(results, sessionDrivers, drivers, mapDriverNames);
+}
+
 export async function getOpenF1SprintQualifyingResult(
   year: number,
   round: number,
@@ -1034,6 +1041,7 @@ export async function getOpenF1SprintQualifyingResult(
     currentDrivers,
     prevDrivers,
     driversForRound,
+    loadDriversForRound: getDriversForRaceWithFallback,
   });
 }
 
@@ -1054,6 +1062,7 @@ export async function getOpenF1QualifyingResult(
     currentDrivers,
     prevDrivers,
     driversForRound,
+    loadDriversForRound: getDriversForRaceWithFallback,
   });
 }
 
@@ -1072,6 +1081,7 @@ export async function getOpenF1PracticeSessionResult(
     sessionNumber,
     drivers,
     ctx,
+    mapNames: mapDriverNames,
   });
 }
 

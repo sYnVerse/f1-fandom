@@ -10,7 +10,7 @@ import {
   parseFiaEntryListPdf,
 } from './fia-pdf-parser';
 import { DRIVER_TO_CONSTRUCTOR_2026 } from './season-roster-2026';
-import { getFlag } from './wikitext-generator';
+import { getFlag } from './wikitext-helpers';
 
 export interface TeamEntryDetails {
   entrant: string;

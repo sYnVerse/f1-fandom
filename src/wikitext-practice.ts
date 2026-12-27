@@ -29,7 +29,7 @@ import {
   isUsableTeamTemplate,
   resolveDriverTeamTemplate,
   timeToSeconds,
-} from './wikitext-generator';
+} from './wikitext-helpers';
 
 interface PracticeRenderContext {
   hasSprint: boolean;
