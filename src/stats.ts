@@ -435,6 +435,166 @@ export function normalizeName(name: string): string {
   return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
 
+function createEmptyRoundDriverStats(): Partial<DriverStats> {
+  return {
+    Wins: 0, Poles: 0, Podiums: 0, Entries: 0, Starts: 0,
+    FastestLaps: 0, FrontRows: 0, 'Grand Chelems': 0, HatTricks: 0,
+    Laps: 0, LapsLed: 0, Distance: 0, DistanceLed: 0, RacesLed: 0, Doubles: 0,
+    SprintWins: 0, SprintPodiums: 0, SprintPoles: 0, SprintFastestLaps: 0, Points: 0,
+  };
+}
+
+function ensureRoundDriver(
+  roundStats: Record<string, Partial<DriverStats>>,
+  driverId: string
+): Partial<DriverStats> {
+  if (!roundStats[driverId]) {
+    roundStats[driverId] = createEmptyRoundDriverStats();
+  }
+  return roundStats[driverId];
+}
+
+function applyQualifyingStats(
+  roundStats: Record<string, Partial<DriverStats>>,
+  qualiResults: any[]
+): void {
+  for (const q of qualiResults) {
+    const entry = ensureRoundDriver(roundStats, q.driver.driverId);
+    const pos = parseInt(q.position, 10);
+    if (pos === 1) entry.Poles = 1;
+    if (pos <= 2) entry.FrontRows = 1;
+  }
+}
+
+function isBetterLapTime(candidate: string | undefined, currentBest: string | null): candidate is string {
+  if (!candidate) return false;
+  return !currentBest || candidate < currentBest;
+}
+
+function findSprintFastestLapDriverId(sprintResults: RaceResult[]): string | null {
+  const ranked = sprintResults.find(s => s.FastestLap?.rank === '1');
+  if (ranked) return ranked.driver.driverId;
+
+  let bestTime: string | null = null;
+  let bestDriverId: string | null = null;
+  for (const s of sprintResults) {
+    const t = s.FastestLap?.Time?.time;
+    if (isBetterLapTime(t, bestTime)) {
+      bestTime = t;
+      bestDriverId = s.driver.driverId;
+    }
+  }
+  return bestDriverId;
+}
+
+function applySingleSprintEntry(entry: Partial<DriverStats>, s: RaceResult): void {
+  const pos = parseInt(s.position, 10);
+  if (pos === 1) entry.SprintWins = 1;
+  if (pos <= 3) entry.SprintPodiums = 1;
+  if (parseInt(s.grid, 10) === 1) entry.SprintPoles = 1;
+  entry.Points = (entry.Points || 0) + (parseFloat(s.points) || 0);
+}
+
+function applySprintStats(
+  roundStats: Record<string, Partial<DriverStats>>,
+  sprintResults: RaceResult[]
+): void {
+  if (sprintResults.length === 0) return;
+  for (const s of sprintResults) {
+    applySingleSprintEntry(ensureRoundDriver(roundStats, s.driver.driverId), s);
+  }
+  const flDriverId = findSprintFastestLapDriverId(sprintResults);
+  if (flDriverId) roundStats[flDriverId].SprintFastestLaps = 1;
+}
+
+function applyPoleBonusStats(entry: Partial<DriverStats>, isPoleWin: boolean, isFastestLap: boolean): void {
+  if (!isPoleWin) return;
+  entry.Doubles = 1;
+  if (isFastestLap) entry.HatTricks = 1;
+}
+
+function applyRaceFinishStats(entry: Partial<DriverStats>, pos: number, positionText: string): void {
+  if (positionText !== 'W') entry.Starts = 1;
+  if (pos === 1) entry.Wins = 1;
+  if (pos <= 3) entry.Podiums = 1;
+}
+
+function applySingleRaceEntry(entry: Partial<DriverStats>, r: RaceResult, trackLength: number): void {
+  const pos = parseInt(r.position, 10);
+  const laps = parseInt(r.laps, 10) || 0;
+  const isFastestLap = r.FastestLap?.rank === '1';
+
+  entry.Entries = 1;
+  applyRaceFinishStats(entry, pos, r.positionText);
+  entry.Laps = laps;
+  entry.Distance = laps * trackLength;
+  entry.Points = (entry.Points || 0) + (parseFloat(r.points) || 0);
+  if (isFastestLap) entry.FastestLaps = 1;
+  applyPoleBonusStats(entry, parseInt(r.grid, 10) === 1 && pos === 1, isFastestLap);
+}
+
+function applyRaceResultStats(
+  roundStats: Record<string, Partial<DriverStats>>,
+  raceResults: RaceResult[],
+  trackLength: number
+): void {
+  for (const r of raceResults) {
+    applySingleRaceEntry(ensureRoundDriver(roundStats, r.driver.driverId), r, trackLength);
+  }
+}
+
+function isGrandChelem(entry: Partial<DriverStats>, lapsLed: number, totalLaps: number): boolean {
+  return (
+    entry.Wins === 1 &&
+    entry.FastestLaps === 1 &&
+    entry.Doubles === 1 &&
+    lapsLed === totalLaps &&
+    totalLaps > 0
+  );
+}
+
+function applyLapsLedStats(
+  roundStats: Record<string, Partial<DriverStats>>,
+  lapsLedMap: Record<string, number>,
+  raceResults: RaceResult[],
+  trackLength: number
+): void {
+  const totalLaps = raceResults.length > 0
+    ? Math.max(...raceResults.map(r => parseInt(r.laps, 10) || 0))
+    : 0;
+  for (const [driverId, count] of Object.entries(lapsLedMap)) {
+    const entry = ensureRoundDriver(roundStats, driverId);
+    entry.LapsLed = count;
+    entry.DistanceLed = count * trackLength;
+    if (count > 0) entry.RacesLed = 1;
+    if (isGrandChelem(entry, count, totalLaps)) entry['Grand Chelems'] = 1;
+  }
+}
+
+function lookupTrackLength(schedule: ScheduleRace[], round: number): number {
+  const raceInfo = schedule.find(r => parseInt(r.round, 10) === round);
+  const circuitId = raceInfo?.Circuit?.circuitId;
+  return circuitId ? (CIRCUIT_LENGTHS[circuitId] || 0) : 0;
+}
+
+async function fetchLapsLedMap(
+  year: number,
+  round: number,
+  ctx?: F1ApiContext
+): Promise<Record<string, number>> {
+  const lapsLedMap: Record<string, number> = {};
+  try {
+    const laps = await getLapChart(year, round, ctx);
+    for (const lap of laps) {
+      const leader = lap.Timings[0]?.driverId;
+      if (leader) lapsLedMap[leader] = (lapsLedMap[leader] || 0) + 1;
+    }
+  } catch (e) {
+    console.error(`Failed to fetch lap chart for Round ${round}: ${e}`);
+  }
+  return lapsLedMap;
+}
+
 // Fetch and calculate stats for a single round of 2026
 export async function calculateRoundStats(
   year: number,
@@ -444,167 +604,21 @@ export async function calculateRoundStats(
 ): Promise<Record<string, Partial<DriverStats>>> {
   console.log(`Calculating stats for ${year} Round ${round}...`);
 
-  let trackLength = trackLengthParam;
-  const raceResultsPromise = getRaceResult(year, round, false, ctx).catch(() => []);
-  const qualiResultsPromise = getQualifyingResult(year, round, ctx).catch(() => []);
-
-  let schedulePromise: Promise<ScheduleRace[]> = Promise.resolve([]);
-  if (trackLength === undefined) {
-    schedulePromise = getSchedule(year, ctx).catch(() => []);
-  }
-
   const [raceResults, qualiResults, schedule] = await Promise.all([
-    raceResultsPromise,
-    qualiResultsPromise,
-    schedulePromise
+    getRaceResult(year, round, false, ctx).catch(() => []),
+    getQualifyingResult(year, round, ctx).catch(() => []),
+    trackLengthParam === undefined ? getSchedule(year, ctx).catch(() => []) : Promise.resolve([]),
   ]);
 
-  if (trackLength === undefined) {
-    const raceInfo = schedule.find(r => parseInt(r.round, 10) === round);
-    const circuitId = raceInfo?.Circuit?.circuitId;
-    trackLength = circuitId ? (CIRCUIT_LENGTHS[circuitId] || 0) : 0;
-  }
-
-  let sprintResults: RaceResult[] = [];
-  try {
-    sprintResults = await getRaceResult(year, round, true, ctx);
-  } catch (e) {
-    // No sprint
-  }
-
-  // Fetch lap charts for laps led / races led / distance led
-  let lapsLedMap: Record<string, number> = {};
-  if (raceResults.length > 0) {
-    try {
-      const laps = await getLapChart(year, round, ctx);
-      for (const lap of laps) {
-        const leader = lap.Timings[0]?.driverId;
-        if (leader) {
-          lapsLedMap[leader] = (lapsLedMap[leader] || 0) + 1;
-        }
-      }
-    } catch (e) {
-      console.error(`Failed to fetch lap chart for Round ${round}: ${e}`);
-    }
-  }
+  const trackLength = trackLengthParam ?? lookupTrackLength(schedule, round);
+  const sprintResults = await getRaceResult(year, round, true, ctx).catch(() => []);
+  const lapsLedMap = raceResults.length > 0 ? await fetchLapsLedMap(year, round, ctx) : {};
 
   const roundStats: Record<string, Partial<DriverStats>> = {};
-
-  const initDriver = (id: string) => {
-    if (!roundStats[id]) {
-      roundStats[id] = {
-        Wins: 0, Poles: 0, Podiums: 0, Entries: 0, Starts: 0,
-        FastestLaps: 0, FrontRows: 0, "Grand Chelems": 0, HatTricks: 0,
-        Laps: 0, LapsLed: 0, Distance: 0, DistanceLed: 0, RacesLed: 0, Doubles: 0,
-        SprintWins: 0, SprintPodiums: 0, SprintPoles: 0, SprintFastestLaps: 0, Points: 0
-      };
-    }
-  };
-
-  // 1. Process Qualifying
-  qualiResults.forEach((q) => {
-    const driverId = q.driver.driverId;
-    initDriver(driverId);
-    
-    const pos = parseInt(q.position, 10);
-    if (pos === 1) roundStats[driverId].Poles = 1;
-    if (pos <= 2) roundStats[driverId].FrontRows = 1;
-  });
-
-  // 2. Process Sprint
-  if (sprintResults.length > 0) {
-    sprintResults.forEach((s) => {
-      const driverId = s.driver.driverId;
-      initDriver(driverId);
-
-      const pos = parseInt(s.position, 10);
-      const grid = parseInt(s.grid, 10);
-      const pts = parseFloat(s.points) || 0;
-      
-      if (pos === 1) roundStats[driverId].SprintWins = 1;
-      if (pos <= 3) roundStats[driverId].SprintPodiums = 1;
-      if (grid === 1) roundStats[driverId].SprintPoles = 1;
-      roundStats[driverId].Points = (roundStats[driverId].Points || 0) + pts;
-    });
-
-    // Sprint fastest lap rank=1
-    const validFastest = sprintResults.filter(s => s.FastestLap?.rank === '1');
-    if (validFastest.length > 0) {
-      roundStats[validFastest[0].driver.driverId].SprintFastestLaps = 1;
-    } else {
-      // Fallback: compare times
-      let bestTime: string | null = null;
-      let bestDriverId: string | null = null;
-      sprintResults.forEach(s => {
-        const t = s.FastestLap?.Time?.time;
-        if (t) {
-          if (!bestTime || t < bestTime) {
-            bestTime = t;
-            bestDriverId = s.driver.driverId;
-          }
-        }
-      });
-      if (bestDriverId) {
-        roundStats[bestDriverId].SprintFastestLaps = 1;
-      }
-    }
-  }
-
-  // 3. Process Race
-  raceResults.forEach((r) => {
-    const driverId = r.driver.driverId;
-    initDriver(driverId);
-
-    const pos = parseInt(r.position, 10);
-    const posText = r.positionText;
-    const grid = parseInt(r.grid, 10);
-    const laps = parseInt(r.laps, 10) || 0;
-    const pts = parseFloat(r.points) || 0;
-
-    roundStats[driverId].Entries = 1;
-    if (posText !== 'W') { // DNS is 'W' in Jolpica
-      roundStats[driverId].Starts = 1;
-    }
-
-    if (pos === 1) roundStats[driverId].Wins = 1;
-    if (pos <= 3) roundStats[driverId].Podiums = 1;
-    
-    roundStats[driverId].Laps = laps;
-    roundStats[driverId].Distance = laps * trackLength;
-    roundStats[driverId].Points = (roundStats[driverId].Points || 0) + pts;
-
-    if (r.FastestLap?.rank === '1') {
-      roundStats[driverId].FastestLaps = 1;
-    }
-
-    // Double (Pole + Win)
-    if (grid === 1 && pos === 1) {
-      roundStats[driverId].Doubles = 1;
-    }
-
-    // Hat Trick (Pole + Win + Fastest Lap)
-    if (grid === 1 && pos === 1 && r.FastestLap?.rank === '1') {
-      roundStats[driverId].HatTricks = 1;
-    }
-  });
-
-  // 4. Process Laps Led & Races Led & Grand Chelems
-  const totalLaps = raceResults.length > 0 ? Math.max(...raceResults.map(r => parseInt(r.laps, 10) || 0)) : 0;
-  Object.entries(lapsLedMap).forEach(([driverId, count]) => {
-    initDriver(driverId);
-    roundStats[driverId].LapsLed = count;
-    roundStats[driverId].DistanceLed = count * trackLength;
-    if (count > 0) {
-      roundStats[driverId].RacesLed = 1;
-    }
-
-    // Grand Chelem (Pole, Win, Fastest Lap, led every lap)
-    const stats = roundStats[driverId];
-    if (stats.Wins === 1 && stats.FastestLaps === 1 && stats.Doubles === 1 && count === totalLaps && totalLaps > 0) {
-      roundStats[driverId]["Grand Chelems"] = 1;
-    }
-  });
-
+  applyQualifyingStats(roundStats, qualiResults);
+  applySprintStats(roundStats, sprintResults);
+  applyRaceResultStats(roundStats, raceResults, trackLength);
+  applyLapsLedStats(roundStats, lapsLedMap, raceResults, trackLength);
   return roundStats;
 }
 
@@ -613,144 +627,198 @@ function hasRaceResults(stats: Record<string, Partial<DriverStats>>): boolean {
   return Object.values(stats).some(d => (d.Entries || 0) > 0);
 }
 
+async function readCachedRoundStats(
+  kv: any,
+  kvKey: string,
+  round: number
+): Promise<Record<string, Partial<DriverStats>> | null> {
+  const cached = await kv.get(kvKey);
+  if (!cached) return null;
+  try {
+    const parsed = JSON.parse(cached);
+    if (hasRaceResults(parsed)) return parsed;
+    console.warn(`Cached round ${round} stats have no race results (Entries=0). Recomputing...`);
+  } catch (e) {
+    console.error(`Failed to parse cached round stats: ${e}`);
+  }
+  return null;
+}
+
+async function cacheRoundStatsIfConfirmed(
+  kv: any,
+  kvKey: string,
+  round: number,
+  computed: Record<string, Partial<DriverStats>>
+): Promise<void> {
+  if (Object.keys(computed).length === 0) return;
+  if (!hasRaceResults(computed)) {
+    console.warn(`Round ${round} stats not cached: no race results yet (only qualifying/sprint data).`);
+    return;
+  }
+  if (!kv) return;
+  await trackedKvPut(kv, kvKey, JSON.stringify(computed));
+  console.log(`Cached stats for Round ${round} in KV (race results confirmed).`);
+}
+
+export interface RoundStatsOptions {
+  env: any;
+  year: number;
+  round: number;
+  trackLength?: number;
+  forceRefresh?: boolean;
+  ctx?: F1ApiContext;
+}
+
 // Get or calculate round stats with Cloudflare KV caching
 export async function getRoundStatsCached(
-  env: any,
-  year: number,
-  round: number,
-  trackLength?: number,
-  forceRefresh = false,
-  ctx?: F1ApiContext
+  opts: RoundStatsOptions
 ): Promise<Record<string, Partial<DriverStats>>> {
+  const { env, year, round, trackLength, forceRefresh = false, ctx } = opts;
+  const kv = env?.F1_WIKI_STATE;
   const kvKey = `2026_stats_round_${round}`;
 
-  // On force refresh, delete stale cached round data
-  if (forceRefresh && env && env.F1_WIKI_STATE) {
-    await env.F1_WIKI_STATE.delete(kvKey);
+  if (forceRefresh && kv) {
+    await kv.delete(kvKey);
     console.log(`Force-refreshed: deleted KV key ${kvKey}`);
   }
-
-  if (!forceRefresh && env && env.F1_WIKI_STATE) {
-    const cached = await env.F1_WIKI_STATE.get(kvKey);
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        // Validate that cached data has race results; if not, recompute
-        if (hasRaceResults(parsed)) {
-          return parsed;
-        }
-        console.warn(`Cached round ${round} stats have no race results (Entries=0). Recomputing...`);
-      } catch (e) {
-        console.error(`Failed to parse cached round stats: ${e}`);
-      }
-    }
+  if (!forceRefresh && kv) {
+    const cached = await readCachedRoundStats(kv, kvKey, round);
+    if (cached) return cached;
   }
 
   const computed = await calculateRoundStats(year, round, trackLength, ctx);
-  // Only cache if the data has confirmed race results (at least one driver with Entries > 0)
-  if (env && env.F1_WIKI_STATE && Object.keys(computed).length > 0 && hasRaceResults(computed)) {
-    await trackedKvPut(env.F1_WIKI_STATE, kvKey, JSON.stringify(computed));
-    console.log(`Cached stats for Round ${round} in KV (race results confirmed).`);
-  } else if (Object.keys(computed).length > 0 && !hasRaceResults(computed)) {
-    console.warn(`Round ${round} stats not cached: no race results yet (only qualifying/sprint data).`);
-  }
+  await cacheRoundStatsIfConfirmed(kv, kvKey, round, computed);
   return computed;
+}
+
+function createEmptyCumulativeDriverStats(): DriverStats {
+  return {
+    Championships: 0, Distance: 0, DistanceLed: 0, Doubles: 0, Entries: 0,
+    FastestLaps: 0, FrontRows: 0, 'Grand Chelems': 0, HatTricks: 0, Laps: 0,
+    LapsLed: 0, Podiums: 0, Points: 0, Poles: 0, RacesLed: 0,
+    SprintFastestLaps: 0, SprintPodiums: 0, SprintPoles: 0, SprintWins: 0, Starts: 0, Wins: 0,
+  };
+}
+
+async function clearStatsCacheUpToRound(kv: any, upToRound: number): Promise<void> {
+  if (!kv) return;
+  console.log(`Force refresh: clearing cached stats for rounds 1-${upToRound}...`);
+  for (let r = 1; r <= upToRound; r++) {
+    await kv.delete(`2026_stats_round_${r}`).catch(() => {});
+    await kv.delete(`2026_cumulative_stats_up_to_${r}`).catch(() => {});
+  }
+}
+
+async function readJsonFromKv<T>(kv: any, key: string, label: string): Promise<T | null> {
+  if (!kv) return null;
+  const raw = await kv.get(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch (e) {
+    console.error(`Failed to parse ${label}: ${e}`);
+    return null;
+  }
+}
+
+function mergeRoundIntoCumulative(
+  cumulative: Record<string, DriverStats>,
+  roundData: Record<string, Partial<DriverStats>>
+): void {
+  for (const [driverId, stats] of Object.entries(roundData)) {
+    if (!cumulative[driverId]) cumulative[driverId] = createEmptyCumulativeDriverStats();
+    for (const [statKey, value] of Object.entries(stats)) {
+      const k = statKey as keyof DriverStats;
+      cumulative[driverId][k] += value as number;
+    }
+  }
+}
+
+async function loadIncrementalBaseStats(
+  kv: any,
+  upToRound: number,
+  forceRefresh: boolean
+): Promise<{ cumulative: Record<string, DriverStats>; startRound: number }> {
+  if (forceRefresh || upToRound <= 1) return { cumulative: {}, startRound: 1 };
+  const prevKey = `2026_cumulative_stats_up_to_${upToRound - 1}`;
+  const prev = await readJsonFromKv<Record<string, DriverStats>>(kv, prevKey, 'prev cumulative stats');
+  if (!prev) return { cumulative: {}, startRound: 1 };
+  console.log(`Found cumulative stats up to Round ${upToRound - 1} in KV. Incremental build starting from Round ${upToRound}.`);
+  return { cumulative: prev, startRound: upToRound };
+}
+
+async function resolveSeasonSchedule(
+  schedule: ScheduleRace[] | undefined,
+  needsSchedule: boolean,
+  ctx?: F1ApiContext
+): Promise<ScheduleRace[]> {
+  if (schedule?.length) return schedule;
+  if (!needsSchedule) return [];
+  return getSchedule(2026, ctx).catch(() => []);
+}
+
+type CumulativeBaseResult =
+  | { cached: true; data: Record<string, DriverStats> }
+  | { cached: false; cumulative: Record<string, DriverStats>; startRound: number };
+
+async function prepareCumulativeBase(
+  kv: any,
+  targetKey: string,
+  upToRound: number,
+  forceRefresh: boolean
+): Promise<CumulativeBaseResult> {
+  if (forceRefresh) {
+    await clearStatsCacheUpToRound(kv, upToRound);
+    return { cached: false, cumulative: {}, startRound: 1 };
+  }
+  const direct = await readJsonFromKv<Record<string, DriverStats>>(kv, targetKey, 'cached cumulative stats');
+  if (direct) return { cached: true, data: direct };
+  const loaded = await loadIncrementalBaseStats(kv, upToRound, false);
+  return { cached: false, ...loaded };
+}
+
+async function persistCumulativeStats(kv: any, targetKey: string, upToRound: number, cumulative: Record<string, DriverStats>): Promise<void> {
+  if (!kv || Object.keys(cumulative).length === 0) return;
+  await trackedKvPut(kv, targetKey, JSON.stringify(cumulative));
+  console.log(`Saved cumulative stats up to Round ${upToRound} in KV.`);
+}
+
+export interface CumulativeStatsOptions {
+  env: any;
+  upToRound: number;
+  forceRefresh?: boolean;
+  ctx?: F1ApiContext;
+  schedule?: ScheduleRace[];
 }
 
 // Get cumulative 2026 stats up to a specific round
 export async function get2026CumulativeStats(
-  env: any,
-  upToRound: number,
-  forceRefresh = false,
-  ctx?: F1ApiContext,
-  schedule?: ScheduleRace[]
+  opts: CumulativeStatsOptions
 ): Promise<Record<string, DriverStats>> {
+  const { env, upToRound, forceRefresh = false, ctx, schedule } = opts;
   if (upToRound <= 0) return {};
 
+  const kv = env?.F1_WIKI_STATE;
   const targetKey = `2026_cumulative_stats_up_to_${upToRound}`;
+  const base = await prepareCumulativeBase(kv, targetKey, upToRound, forceRefresh);
+  if (base.cached) return base.data;
 
-  // On force refresh, delete all cumulative and round KV keys up to this round
-  if (forceRefresh && env && env.F1_WIKI_STATE) {
-    console.log(`Force refresh: clearing cached stats for rounds 1-${upToRound}...`);
-    for (let r = 1; r <= upToRound; r++) {
-      await env.F1_WIKI_STATE.delete(`2026_stats_round_${r}`).catch(() => {});
-      await env.F1_WIKI_STATE.delete(`2026_cumulative_stats_up_to_${r}`).catch(() => {});
-    }
-  }
-
-  // 1. Try to get cumulative stats for target round directly
-  if (!forceRefresh && env && env.F1_WIKI_STATE) {
-    const cached = await env.F1_WIKI_STATE.get(targetKey);
-    if (cached) {
-      try {
-        return JSON.parse(cached);
-      } catch (e) {
-        console.error(`Failed to parse cached cumulative stats: ${e}`);
-      }
-    }
-  }
-
-  // 2. Try to get cumulative stats for upToRound - 1
-  let cumulative: Record<string, DriverStats> = {};
-  let startRound = 1;
-
-  if (!forceRefresh && upToRound > 1) {
-    const prevKey = `2026_cumulative_stats_up_to_${upToRound - 1}`;
-    if (env && env.F1_WIKI_STATE) {
-      const cachedPrev = await env.F1_WIKI_STATE.get(prevKey);
-      if (cachedPrev) {
-        try {
-          cumulative = JSON.parse(cachedPrev);
-          startRound = upToRound; // We only need to calculate the target round!
-          console.log(`Found cumulative stats up to Round ${upToRound - 1} in KV. Incremental build starting from Round ${startRound}.`);
-        } catch (e) {
-          console.error(`Failed to parse prev cumulative stats: ${e}`);
-        }
-      }
-    }
-  }
-
-  const initDriver = (id: string) => {
-    if (!cumulative[id]) {
-      cumulative[id] = {
-        Championships: 0, Distance: 0, DistanceLed: 0, Doubles: 0, Entries: 0,
-        FastestLaps: 0, FrontRows: 0, "Grand Chelems": 0, HatTricks: 0, Laps: 0,
-        LapsLed: 0, Podiums: 0, Points: 0, Poles: 0, RacesLed: 0,
-        SprintFastestLaps: 0, SprintPodiums: 0, SprintPoles: 0, SprintWins: 0, Starts: 0, Wins: 0
-      };
-    }
-  };
-
-  // Fetch schedule once if we have rounds to calculate (reuse caller-provided schedule when available)
-  let seasonSchedule: ScheduleRace[] = schedule ?? [];
-  if (startRound <= upToRound && seasonSchedule.length === 0) {
-    seasonSchedule = await getSchedule(2026, ctx).catch(() => []);
-  }
-
-  // Calculate remaining rounds
+  const { cumulative, startRound } = base;
+  const seasonSchedule = await resolveSeasonSchedule(schedule, startRound <= upToRound, ctx);
   for (let r = startRound; r <= upToRound; r++) {
-    const raceInfo = seasonSchedule.find(x => parseInt(x.round, 10) === r);
-    const circuitId = raceInfo?.Circuit?.circuitId;
-    const trackLength = circuitId ? (CIRCUIT_LENGTHS[circuitId] || 0) : 0;
-
-    const roundData = await getRoundStatsCached(env, 2026, r, trackLength, forceRefresh, ctx).catch(() => ({}));
-    Object.entries(roundData).forEach(([driverId, stats]) => {
-      initDriver(driverId);
-      Object.entries(stats).forEach(([statKey, value]) => {
-        const k = statKey as keyof DriverStats;
-        cumulative[driverId][k] += (value as number);
-      });
-    });
-
-    // Intermediate cumulative stats are kept in memory only to reduce KV writes.
+    const trackLength = lookupTrackLength(seasonSchedule, r);
+    const roundData = await getRoundStatsCached({
+      env,
+      year: 2026,
+      round: r,
+      trackLength,
+      forceRefresh,
+      ctx,
+    }).catch(() => ({}));
+    mergeRoundIntoCumulative(cumulative, roundData);
   }
 
-  // Save final cumulative stats to KV
-  if (env && env.F1_WIKI_STATE && Object.keys(cumulative).length > 0) {
-    await trackedKvPut(env.F1_WIKI_STATE, targetKey, JSON.stringify(cumulative));
-    console.log(`Saved cumulative stats up to Round ${upToRound} in KV.`);
-  }
-
+  await persistCumulativeStats(kv, targetKey, upToRound, cumulative);
   return cumulative;
 }
 
@@ -786,245 +854,251 @@ function getSortValue(valStr: string): number {
   return isNaN(parsed) ? 0 : parsed;
 }
 
+interface StatUpdateEntry {
+  driver: string;
+  oldValue: string;
+  newValue: string;
+}
+
+function wrapPointsExpr(rawExprOrBase: string): string {
+  const trimmed = rawExprOrBase.trim();
+  const inner = trimmed.startsWith('{{#expr:') && trimmed.endsWith('}}')
+    ? trimmed.slice(8, -2).trim()
+    : trimmed;
+  return `{{#expr: ${inner} + {{Career Results/Points/2026|{{{1}}}}} }}`;
+}
+
+function computeTemplateDriverValue(
+  templateName: string,
+  baseValStr: string,
+  addedVal: number,
+  currentValue: string
+): string {
+  if (templateName !== 'Points') {
+    const baseVal = parseFloat(baseValStr) || 0;
+    return formatStatValue(templateName, baseVal + addedVal);
+  }
+  if (currentValue.includes('Career Results/Points/2026')) {
+    return currentValue;
+  }
+  if (currentValue.startsWith('{{#expr:') && currentValue.endsWith('}}')) {
+    return wrapPointsExpr(currentValue);
+  }
+  return wrapPointsExpr(baseValStr);
+}
+
+function findTemplateSectionMarkers(lines: string[]): { currentIdx: number; otherIdx: number } {
+  let currentIdx = -1;
+  let otherIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/<!--\s*CURRENT DRIVERS\s*-->/i.test(lines[i])) currentIdx = i;
+    else if (/<!--\s*OTHER DRIVERS\s*-->/i.test(lines[i])) otherIdx = i;
+  }
+  return { currentIdx, otherIdx };
+}
+
+function findOtherDriversEndLine(lines: string[], otherIdx: number): number {
+  for (let i = otherIdx + 1; i < lines.length; i++) {
+    if (lines[i].includes('#default') || lines[i].includes('}}</includeonly>')) return i;
+  }
+  return lines.length;
+}
+
+function computeFallbackDriverValue(
+  templateName: string,
+  currentValue: string,
+  baseValStr: string,
+  addedVal: number
+): string | null {
+  if (templateName !== 'Points') {
+    return formatStatValue(templateName, (parseFloat(baseValStr) || 0) + addedVal);
+  }
+  const trimmedVal = currentValue.trim();
+  if (trimmedVal.startsWith('{{#expr:') && trimmedVal.endsWith('}}')) {
+    if (trimmedVal.includes('Career Results/Points/2026')) return null;
+    return wrapPointsExpr(trimmedVal);
+  }
+  return wrapPointsExpr(String(parseFloat(trimmedVal) || 0));
+}
+
+function getStatEntryValues(
+  templateName: string,
+  driverId: string,
+  wikiName: string,
+  cumulative2026Stats: Record<string, DriverStats>
+): { baseValStr: string; addedVal: number } {
+  const baseValStr = BASE_STATS_2025[templateName]?.[wikiName] || '0';
+  const addedVal = cumulative2026Stats[driverId]?.[templateName as keyof DriverStats] || 0;
+  return { baseValStr, addedVal };
+}
+
+function formatMissingFallbackValue(templateName: string, baseValStr: string, addedVal: number): string | null {
+  const totalVal = (parseFloat(baseValStr) || 0) + addedVal;
+  const hasBase = baseValStr !== '0' && baseValStr !== '';
+  if (totalVal <= 0 && !hasBase) return null;
+  return templateName === 'Points' ? wrapPointsExpr(baseValStr) : formatStatValue(templateName, totalVal);
+}
+
+function buildFallbackEntriesToInsert(
+  templateName: string,
+  cumulative2026Stats: Record<string, DriverStats>,
+  processedDrivers: Set<string>,
+  updates: StatUpdateEntry[]
+): string {
+  let entries = '';
+  for (const driverId of Object.keys(driverIdToWikiName)) {
+    const wikiName = driverIdToWikiName[driverId];
+    if (processedDrivers.has(wikiName)) continue;
+    const { baseValStr, addedVal } = getStatEntryValues(templateName, driverId, wikiName, cumulative2026Stats);
+    const valueStr = formatMissingFallbackValue(templateName, baseValStr, addedVal);
+    if (valueStr === null) continue;
+
+    entries += `\n| ${wikiName.padEnd(34, ' ')} = ${valueStr}`;
+    processedDrivers.add(wikiName);
+    updates.push({ driver: wikiName, oldValue: '(none)', newValue: valueStr });
+  }
+  return entries;
+}
+
+function matchDriverIdByWikiName(name: string): string | undefined {
+  const target = normalizeName(name);
+  return Object.keys(driverIdToWikiName).find(id => normalizeName(driverIdToWikiName[id]) === target);
+}
+
+interface FallbackUpdateContext {
+  templateName: string;
+  cumulative2026Stats: Record<string, DriverStats>;
+  processedDrivers: Set<string>;
+  updates: StatUpdateEntry[];
+}
+
+function updateFallbackLine(
+  line: string,
+  ctx: FallbackUpdateContext
+): { line: string; changed: boolean } {
+  const parsed = parsePipeParamLine(line);
+  if (!parsed) return { line, changed: false };
+  const matchedDriverId = matchDriverIdByWikiName(parsed.name);
+  if (!matchedDriverId) return { line, changed: false };
+
+  const wikiName = driverIdToWikiName[matchedDriverId];
+  ctx.processedDrivers.add(wikiName);
+  const { baseValStr, addedVal } = getStatEntryValues(ctx.templateName, matchedDriverId, wikiName, ctx.cumulative2026Stats);
+  const newValueStr = computeFallbackDriverValue(ctx.templateName, parsed.value, baseValStr, addedVal);
+  if (newValueStr === null || parsed.value === newValueStr) return { line, changed: false };
+
+  ctx.updates.push({ driver: wikiName, oldValue: parsed.value, newValue: newValueStr });
+  return {
+    line: `${parsed.prefix}${parsed.name.padEnd(34, ' ')}${parsed.separator}${newValueStr}${parsed.suffix}`,
+    changed: true,
+  };
+}
+
+function updateTemplateContentFallback(
+  templateName: string,
+  lines: string[],
+  cumulative2026Stats: Record<string, DriverStats>,
+  updates: StatUpdateEntry[]
+): { wikitext: string; changed: boolean; updates: StatUpdateEntry[] } {
+  console.warn(`Could not find CURRENT DRIVERS or OTHER DRIVERS markers in ${templateName}. Falling back.`);
+  let changed = false;
+  const processedDrivers = new Set<string>();
+  const ctx: FallbackUpdateContext = { templateName, cumulative2026Stats, processedDrivers, updates };
+
+  const newLines = lines.map(line => {
+    const res = updateFallbackLine(line, ctx);
+    if (res.changed) changed = true;
+    return res.line;
+  });
+
+  let finalWikitext = newLines.join('\n');
+  const markerIdx = finalWikitext.indexOf('<!-- CURRENT DRIVERS -->');
+  if (markerIdx !== -1) {
+    const insertPos = finalWikitext.indexOf('\n', markerIdx + '<!-- CURRENT DRIVERS -->'.length);
+    const entriesToInsert = buildFallbackEntriesToInsert(templateName, cumulative2026Stats, processedDrivers, updates);
+    if (entriesToInsert) {
+      finalWikitext = finalWikitext.slice(0, insertPos) + entriesToInsert + finalWikitext.slice(insertPos);
+      changed = true;
+    }
+  }
+  return { wikitext: finalWikitext, changed, updates };
+}
+
+function collectExistingTemplateDrivers(
+  lines: string[],
+  startLine: number,
+  endLine: number,
+  skipLine: number
+): Map<string, { originalName: string; originalValue: string }> {
+  const existing = new Map<string, { originalName: string; originalValue: string }>();
+  for (let i = startLine; i < endLine; i++) {
+    if (i === skipLine) continue;
+    const parsed = parsePipeParamLine(lines[i]);
+    if (parsed) {
+      existing.set(normalizeName(parsed.name), { originalName: parsed.name, originalValue: parsed.value });
+    }
+  }
+  return existing;
+}
+
+function buildCurrentDriversList(
+  templateName: string,
+  cumulative2026Stats: Record<string, DriverStats>,
+  existingTemplateDrivers: Map<string, { originalName: string; originalValue: string }>,
+  updates: StatUpdateEntry[]
+): { wikiName: string; valueStr: string; sortValue: number }[] {
+  return Object.keys(driverIdToWikiName).map(driverId => {
+    const wikiName = driverIdToWikiName[driverId];
+    const { baseValStr, addedVal } = getStatEntryValues(templateName, driverId, wikiName, cumulative2026Stats);
+    const currentValue = existingTemplateDrivers.get(normalizeName(wikiName))?.originalValue || '';
+    const valueStr = computeTemplateDriverValue(templateName, baseValStr, addedVal, currentValue);
+    if (currentValue !== valueStr) {
+      updates.push({ driver: wikiName, oldValue: currentValue || '(none)', newValue: valueStr });
+    }
+    return { wikiName, valueStr, sortValue: getSortValue(baseValStr) + addedVal };
+  });
+}
+
 // Parse and update a single template's wikitext content
 export function updateTemplateContent(
   templateName: string,
   currentWikitext: string,
   cumulative2026Stats: Record<string, DriverStats>
-): { wikitext: string; changed: boolean; updates: { driver: string; oldValue: string; newValue: string }[] } {
+): { wikitext: string; changed: boolean; updates: StatUpdateEntry[] } {
   const lines = currentWikitext.split('\n');
-  const updates: { driver: string; oldValue: string; newValue: string }[] = [];
-
-  // 1. Locate current and other driver sections
-  let currentDriversLineIdx = -1;
-  let otherDriversLineIdx = -1;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/<!--\s*CURRENT DRIVERS\s*-->/i.test(line)) {
-      currentDriversLineIdx = i;
-    } else if (/<!--\s*OTHER DRIVERS\s*-->/i.test(line)) {
-      otherDriversLineIdx = i;
-    }
+  const updates: StatUpdateEntry[] = [];
+  const { currentIdx, otherIdx } = findTemplateSectionMarkers(lines);
+  if (currentIdx === -1 || otherIdx === -1) {
+    return updateTemplateContentFallback(templateName, lines, cumulative2026Stats, updates);
   }
 
-  // Fallback to the existing line-by-line replacement if we can't locate both sections
-  if (currentDriversLineIdx === -1 || otherDriversLineIdx === -1) {
-    console.warn(`Could not find CURRENT DRIVERS or OTHER DRIVERS markers in ${templateName}. Falling back.`);
-    let changed = false;
-    const processedDrivers = new Set<string>();
+  const otherEndIdx = findOtherDriversEndLine(lines, otherIdx);
+  const currentDriverNames = new Set(Object.values(driverIdToWikiName).map(normalizeName));
+  const existingTemplateDrivers = collectExistingTemplateDrivers(lines, currentIdx + 1, otherEndIdx, otherIdx);
+  const currentDriversList = buildCurrentDriversList(templateName, cumulative2026Stats, existingTemplateDrivers, updates);
 
-    const newLines = lines.map(line => {
-      const parsed = parsePipeParamLine(line);
-      if (!parsed) return line;
+  const otherDriversList = Array.from(existingTemplateDrivers.entries())
+    .filter(([normalized]) => !currentDriverNames.has(normalized))
+    .map(([, info]) => ({
+      wikiName: info.originalName,
+      valueStr: info.originalValue,
+      sortValue: getSortValue(info.originalValue),
+    }));
 
-      const { prefix, name, separator, value: currentValue, suffix } = parsed;
+  const byValueThenName = (a: { sortValue: number; wikiName: string }, b: { sortValue: number; wikiName: string }) =>
+    b.sortValue - a.sortValue || a.wikiName.localeCompare(b.wikiName);
+  currentDriversList.sort(byValueThenName);
+  otherDriversList.sort(byValueThenName);
 
-      const matchedDriverId = Object.keys(driverIdToWikiName).find(
-        id => normalizeName(driverIdToWikiName[id]) === normalizeName(name)
-      );
+  const finalWikitext = [
+    ...lines.slice(0, currentIdx + 1),
+    ...currentDriversList.map(d => formatDriverLine(d.wikiName, d.valueStr)),
+    lines[otherIdx],
+    ...otherDriversList.map(d => formatDriverLine(d.wikiName, d.valueStr)),
+    ...lines.slice(otherEndIdx),
+  ].join('\n');
 
-      if (!matchedDriverId) return line;
-
-      processedDrivers.add(driverIdToWikiName[matchedDriverId]);
-
-      const baseValStr = (BASE_STATS_2025[templateName] && BASE_STATS_2025[templateName][driverIdToWikiName[matchedDriverId]]) || '0';
-      const addedVal = (cumulative2026Stats[matchedDriverId] && cumulative2026Stats[matchedDriverId][templateName as keyof DriverStats]) || 0;
-
-      let newValueStr = '';
-
-      if (templateName === 'Points') {
-        const trimmedVal = currentValue.trim();
-        if (trimmedVal.startsWith('{{#expr:') && trimmedVal.endsWith('}}')) {
-          if (trimmedVal.includes('Career Results/Points/2026')) {
-            processedDrivers.add(driverIdToWikiName[matchedDriverId]);
-            return line;
-          }
-          const inner = trimmedVal.slice(8, -2).trim();
-          newValueStr = `{{#expr: ${inner} + {{Career Results/Points/2026|{{{1}}}}} }}`;
-        } else {
-          const basePoints = parseFloat(trimmedVal) || 0;
-          newValueStr = `{{#expr: ${basePoints} + {{Career Results/Points/2026|{{{1}}}}} }}`;
-        }
-      } else {
-        const baseVal = parseFloat(baseValStr) || 0;
-        const totalVal = baseVal + addedVal;
-        newValueStr = formatStatValue(templateName, totalVal);
-      }
-
-      if (currentValue !== newValueStr) {
-        changed = true;
-        updates.push({ driver: driverIdToWikiName[matchedDriverId], oldValue: currentValue, newValue: newValueStr });
-        const paddedName = name.padEnd(34, ' ');
-        return `${prefix}${paddedName}${separator}${newValueStr}${suffix}`;
-      }
-
-      return line;
-    });
-
-    let finalWikitext = newLines.join('\n');
-    let newEntriesAdded = false;
-    let currentDriversIndex = finalWikitext.indexOf('<!-- CURRENT DRIVERS -->');
-    if (currentDriversIndex !== -1) {
-      const insertPos = finalWikitext.indexOf('\n', currentDriversIndex + '<!-- CURRENT DRIVERS -->'.length);
-      let entriesToInsert = '';
-      Object.keys(driverIdToWikiName).forEach(driverId => {
-        const wikiName = driverIdToWikiName[driverId];
-        if (!processedDrivers.has(wikiName)) {
-          const baseValStr = (BASE_STATS_2025[templateName] && BASE_STATS_2025[templateName][wikiName]) || '0';
-          const addedVal = (cumulative2026Stats[driverId] && cumulative2026Stats[driverId][templateName as keyof DriverStats]) || 0;
-          const baseVal = parseFloat(baseValStr) || 0;
-          const totalVal = baseVal + addedVal;
-          const hasBase = baseValStr !== '0' && baseValStr !== '';
-          if (totalVal > 0 || hasBase) {
-            let valueStr = '';
-            if (templateName === 'Points') {
-              const trimmedBase = baseValStr.trim();
-              if (trimmedBase.startsWith('{{#expr:') && trimmedBase.endsWith('}}')) {
-                const inner = trimmedBase.slice(8, -2).trim();
-                valueStr = `{{#expr: ${inner} + {{Career Results/Points/2026|{{{1}}}}} }}`;
-              } else {
-                valueStr = `{{#expr: ${trimmedBase} + {{Career Results/Points/2026|{{{1}}}}} }}`;
-              }
-            } else {
-              valueStr = formatStatValue(templateName, totalVal);
-            }
-            const paddedName = wikiName.padEnd(34, ' ');
-            entriesToInsert += `\n| ${paddedName} = ${valueStr}`;
-            processedDrivers.add(wikiName);
-            updates.push({ driver: wikiName, oldValue: '(none)', newValue: valueStr });
-            newEntriesAdded = true;
-          }
-        }
-      });
-      if (newEntriesAdded) {
-        finalWikitext = finalWikitext.slice(0, insertPos) + entriesToInsert + finalWikitext.slice(insertPos);
-        changed = true;
-      }
-    }
-    return { wikitext: finalWikitext, changed, updates };
-  }
-
-  // 2. Locate the end of the OTHER DRIVERS section (where #default or }}</includeonly> begins)
-  let otherDriversEndLineIdx = -1;
-  for (let i = otherDriversLineIdx + 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.includes('#default') || line.includes('}}</includeonly>')) {
-      otherDriversEndLineIdx = i;
-      break;
-    }
-  }
-  if (otherDriversEndLineIdx === -1) {
-    otherDriversEndLineIdx = lines.length;
-  }
-
-  // 3. Extract and parse all existing driver lines from the template
-  const currentDriverNames = new Set(Object.values(driverIdToWikiName).map(name => normalizeName(name)));
-  const existingTemplateDrivers = new Map<string, { originalName: string; originalValue: string }>();
-
-  for (let i = currentDriversLineIdx + 1; i < otherDriversEndLineIdx; i++) {
-    if (i === otherDriversLineIdx) continue; // Skip the "<!-- OTHER DRIVERS -->" divider line
-    const line = lines[i];
-    const parsed = parsePipeParamLine(line);
-    if (parsed) {
-      const { name, value } = parsed;
-      existingTemplateDrivers.set(normalizeName(name), {
-        originalName: name,
-        originalValue: value
-      });
-    }
-  }
-
-  // 4. Construct current drivers list (active in 2026)
-  const currentDriversList: { wikiName: string; valueStr: string; sortValue: number }[] = [];
-  
-  Object.keys(driverIdToWikiName).forEach(driverId => {
-    const wikiName = driverIdToWikiName[driverId];
-    const normalized = normalizeName(wikiName);
-
-    const baseValStr = (BASE_STATS_2025[templateName] && BASE_STATS_2025[templateName][wikiName]) || '0';
-    const addedVal = (cumulative2026Stats[driverId] && cumulative2026Stats[driverId][templateName as keyof DriverStats]) || 0;
-
-    const existing = existingTemplateDrivers.get(normalized);
-    const currentValue = existing ? existing.originalValue : '';
-
-    let newValueStr = '';
-    if (templateName === 'Points') {
-      if (currentValue && currentValue.includes('Career Results/Points/2026')) {
-        newValueStr = currentValue;
-      } else if (currentValue && currentValue.startsWith('{{#expr:') && currentValue.endsWith('}}')) {
-        const inner = currentValue.slice(8, -2).trim();
-        newValueStr = `{{#expr: ${inner} + {{Career Results/Points/2026|{{{1}}}}} }}`;
-      } else {
-        const trimmedBase = baseValStr.trim();
-        if (trimmedBase.startsWith('{{#expr:') && trimmedBase.endsWith('}}')) {
-          const inner = trimmedBase.slice(8, -2).trim();
-          newValueStr = `{{#expr: ${inner} + {{Career Results/Points/2026|{{{1}}}}} }}`;
-        } else {
-          newValueStr = `{{#expr: ${trimmedBase} + {{Career Results/Points/2026|{{{1}}}}} }}`;
-        }
-      }
-    } else {
-      const baseVal = parseFloat(baseValStr) || 0;
-      const totalVal = baseVal + addedVal;
-      newValueStr = formatStatValue(templateName, totalVal);
-    }
-
-    const baseSortVal = getSortValue(baseValStr);
-    const sortValue = baseSortVal + addedVal;
-
-    currentDriversList.push({
-      wikiName,
-      valueStr: newValueStr,
-      sortValue
-    });
-
-    if (currentValue !== newValueStr) {
-      updates.push({
-        driver: wikiName,
-        oldValue: currentValue || '(none)',
-        newValue: newValueStr
-      });
-    }
-  });
-
-  // 5. Construct other drivers list (not active in 2026)
-  const otherDriversList: { wikiName: string; valueStr: string; sortValue: number }[] = [];
-  
-  existingTemplateDrivers.forEach((info, normalized) => {
-    if (!currentDriverNames.has(normalized)) {
-      const sortValue = getSortValue(info.originalValue);
-      otherDriversList.push({
-        wikiName: info.originalName,
-        valueStr: info.originalValue,
-        sortValue
-      });
-    }
-  });
-
-  // 6. Sort both sections descending by sortValue, and alphabetically by wikiName as a tie-breaker
-  currentDriversList.sort((a, b) => b.sortValue - a.sortValue || a.wikiName.localeCompare(b.wikiName));
-  otherDriversList.sort((a, b) => b.sortValue - a.sortValue || a.wikiName.localeCompare(b.wikiName));
-
-  // 7. Re-assemble final wikitext
-  const headerLines = lines.slice(0, currentDriversLineIdx + 1);
-  const footerLines = lines.slice(otherDriversEndLineIdx);
-
-  const currentDriversLines = currentDriversList.map(d => formatDriverLine(d.wikiName, d.valueStr));
-  const otherDriversLines = otherDriversList.map(d => formatDriverLine(d.wikiName, d.valueStr));
-
-  const finalLines = [
-    ...headerLines,
-    ...currentDriversLines,
-    lines[otherDriversLineIdx], // The "<!-- OTHER DRIVERS -->" divider line
-    ...otherDriversLines,
-    ...footerLines
-  ];
-
-  const finalWikitext = finalLines.join('\n');
-  const changed = finalWikitext !== currentWikitext;
-
-  return { wikitext: finalWikitext, changed, updates };
+  return { wikitext: finalWikitext, changed: finalWikitext !== currentWikitext, updates };
 }
 
 /** Build the wikitext a stats template should have after applying cumulative stats and correction line. */

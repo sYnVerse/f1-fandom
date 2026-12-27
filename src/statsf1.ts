@@ -56,40 +56,100 @@ function cleanText(html: string): string {
     .trim();
 }
 
+function lastToken(value: string): string {
+  const tokens = value.split(/\s+/);
+  return tokens[tokens.length - 1];
+}
+
+function matchesSainzAlias(wikiName: string, normStats: string, lastStatsToken: string): boolean {
+  return wikiName === 'Carlos Sainz, Jr.' && (lastStatsToken === 'sainz' || normStats.includes('sainz'));
+}
+
 // Map StatsF1 driver name to our driver ID
 export function findDriverId(statsF1Name: string): string | null {
   const normStats = normalizeName(statsF1Name);
-  
-  // Try exact match with normalized wiki names or driverIds
-  for (const [id, wikiName] of Object.entries(driverIdToWikiName)) {
-    const normWiki = normalizeName(wikiName);
-    if (normStats === normWiki || normStats === id) {
-      return id;
-    }
-  }
+  const entries = Object.entries(driverIdToWikiName);
 
-  // Try partial match (e.g. "kimi antonelli" matches "andrea kimi antonelli", "carlos sainz" matches "carlos sainz, jr.")
-  for (const [id, wikiName] of Object.entries(driverIdToWikiName)) {
+  const exact = entries.find(([id, wikiName]) => {
     const normWiki = normalizeName(wikiName);
-    if (normWiki.includes(normStats) || normStats.includes(normWiki)) {
-      return id;
-    }
-  }
+    return normStats === normWiki || normStats === id;
+  });
+  if (exact) return exact[0];
 
-  // Try matching last names
-  const statsTokens = normStats.split(/\s+/);
-  for (const [id, wikiName] of Object.entries(driverIdToWikiName)) {
+  const partial = entries.find(([, wikiName]) => {
     const normWiki = normalizeName(wikiName);
-    const wikiTokens = normWiki.split(/\s+/);
-    const lastStatsToken = statsTokens[statsTokens.length - 1];
-    const lastWikiToken = wikiTokens[wikiTokens.length - 1];
-    
-    if (lastStatsToken === lastWikiToken || (wikiName === 'Carlos Sainz, Jr.' && lastStatsToken === 'sainz') || (wikiName === 'Carlos Sainz, Jr.' && normStats.includes('sainz'))) {
-      return id;
-    }
-  }
+    return normWiki.includes(normStats) || normStats.includes(normWiki);
+  });
+  if (partial) return partial[0];
 
-  return null;
+  const lastStatsToken = lastToken(normStats);
+  const byLastName = entries.find(([, wikiName]) => {
+    const lastWikiToken = lastToken(normalizeName(wikiName));
+    return lastStatsToken === lastWikiToken || matchesSainzAlias(wikiName, normStats, lastStatsToken);
+  });
+  return byLastName ? byLastName[0] : null;
+}
+
+const STATS_F1_STATUS_BY_POS: Record<string, string> = {
+  np: 'Did Not Start',
+  nq: 'Did Not Qualify',
+  dsq: 'Disqualified',
+  nc: 'Not Classified',
+};
+
+function resolveStatsF1Status(pos: string, statusRaw: string): string {
+  if (pos === 'ab') return statusRaw || 'Retired';
+  return STATS_F1_STATUS_BY_POS[pos] || 'Finished';
+}
+
+function isHeaderTableRow(rowContent: string): boolean {
+  return rowContent.includes('<thead>') || rowContent.includes('Pos ') || rowContent.includes('Driver ');
+}
+
+function extractTableCells(rowContent: string): string[] {
+  const tdRegex = /<td[^>]*>([\s\S]*?)<\/td>/gi;
+  const cells: string[] = [];
+  let tdMatch: RegExpExecArray | null;
+  while ((tdMatch = tdRegex.exec(rowContent)) !== null) {
+    cells.push(tdMatch[1]);
+  }
+  return cells;
+}
+
+function parseStatsF1Row(rowContent: string): StatsF1DriverResult | null {
+  if (isHeaderTableRow(rowContent)) return null;
+  const cells = extractTableCells(rowContent);
+  if (cells.length < 8) return null;
+
+  const driverNameRaw = cleanText(cells[2]);
+  if (!driverNameRaw) return null;
+
+  const position = cleanText(cells[0]);
+  return {
+    position,
+    driverNumber: cleanText(cells[1]),
+    driverName: driverNameRaw,
+    driverId: findDriverId(driverNameRaw),
+    team: cleanText(cells[3]),
+    laps: parseInt(cleanText(cells[5]), 10) || 0,
+    points: parseFloat(cleanText(cells[7]).replace(/\s/g, '')) || 0,
+    status: resolveStatsF1Status(position, cleanText(cells[6])),
+  };
+}
+
+function parseStatsF1TableHtml(html: string): StatsF1DriverResult[] {
+  const tableMatch = html.match(/<table[^>]*id="[^"]*GV_Stats"[^>]*>([\s\S]*?)<\/table>/i);
+  if (!tableMatch) {
+    throw new Error(`Could not find classification table in StatsF1 page.`);
+  }
+  const trRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+  const results: StatsF1DriverResult[] = [];
+  let trMatch: RegExpExecArray | null;
+  while ((trMatch = trRegex.exec(tableMatch[1])) !== null) {
+    const parsed = parseStatsF1Row(trMatch[1]);
+    if (parsed) results.push(parsed);
+  }
+  return results;
 }
 
 // Fetch and parse classification page from StatsF1
@@ -112,78 +172,70 @@ export async function getStatsF1Results(round: number): Promise<StatsF1DriverRes
     throw new Error(`StatsF1 returned HTTP ${res.status}: ${res.statusText}`);
   }
 
-  const html = await res.text();
+  return parseStatsF1TableHtml(await res.text());
+}
 
-  // Find the GV_Stats table
-  const tableRegex = /<table[^>]*id="[^"]*GV_Stats"[^>]*>([\s\S]*?)<\/table>/i;
-  const tableMatch = html.match(tableRegex);
+interface PositionPair {
+  jolpiPos: string;
+  statsF1Pos: string;
+}
 
-  if (!tableMatch) {
-    throw new Error(`Could not find classification table in StatsF1 page.`);
+const STATS_F1_POSITION_ALIASES: Record<string, string[]> = {
+  R: ['ab', 'nc'],
+  D: ['dsq'],
+  W: ['np'],
+};
+
+function positionsMatch({ jolpiPos, statsF1Pos }: PositionPair): boolean {
+  const sPos = statsF1Pos.toLowerCase();
+  const aliases = STATS_F1_POSITION_ALIASES[jolpiPos];
+  return aliases ? aliases.includes(sPos) : jolpiPos === sPos;
+}
+
+function collectJolpiMismatches(
+  jolpiEntry: any,
+  statsF1Map: Map<string, StatsF1DriverResult>,
+  mismatches: string[]
+): void {
+  const driverId = jolpiEntry.driver.driverId;
+  const wikiName = driverIdToWikiName[driverId] || driverId;
+  const jPos = jolpiEntry.positionText || jolpiEntry.position;
+  const jPts = parseFloat(jolpiEntry.points) || 0;
+
+  const sResult = statsF1Map.get(driverId);
+  if (!sResult) {
+    mismatches.push(`Driver ${wikiName} (${driverId}) is present in Jolpi results but missing in StatsF1.`);
+    return;
   }
 
-  const tableContent = tableMatch[1];
-  const trRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
-  let trMatch;
-
-  const results: StatsF1DriverResult[] = [];
-
-  while ((trMatch = trRegex.exec(tableContent)) !== null) {
-    const rowContent = trMatch[1];
-    if (rowContent.includes('<thead>') || rowContent.includes('Pos ') || rowContent.includes('Driver ')) {
-      continue; // Skip header row
-    }
-
-    const tdRegex = /<td[^>]*>([\s\S]*?)<\/td>/gi;
-    let tdMatch;
-    const cells: string[] = [];
-
-    while ((tdMatch = tdRegex.exec(rowContent)) !== null) {
-      cells.push(tdMatch[1]);
-    }
-
-    if (cells.length >= 8) {
-      const pos = cleanText(cells[0]);
-      const driverNumber = cleanText(cells[1]);
-      const driverNameRaw = cleanText(cells[2]);
-      const team = cleanText(cells[3]);
-      const laps = parseInt(cleanText(cells[5]), 10) || 0;
-      const statusRaw = cleanText(cells[6]);
-      const points = parseFloat(cleanText(cells[7]).replace(/\s/g, '')) || 0;
-
-      // Handle empty row padding if any
-      if (!driverNameRaw) continue;
-
-      const driverId = findDriverId(driverNameRaw);
-      
-      // Clean status text
-      let status = "Finished";
-      if (pos === "ab") {
-        status = statusRaw || "Retired";
-      } else if (pos === "np") {
-        status = "Did Not Start";
-      } else if (pos === "nq") {
-        status = "Did Not Qualify";
-      } else if (pos === "dsq") {
-        status = "Disqualified";
-      } else if (pos === "nc") {
-        status = "Not Classified";
-      }
-
-      results.push({
-        position: pos,
-        driverNumber,
-        driverName: driverNameRaw,
-        driverId,
-        team,
-        laps,
-        points,
-        status
-      });
-    }
+  if (!positionsMatch({ jolpiPos: jPos, statsF1Pos: sResult.position })) {
+    mismatches.push(`${wikiName} position mismatch: Jolpi="${jPos}", StatsF1="${sResult.position}"`);
   }
+  if (jPts !== sResult.points) {
+    mismatches.push(`${wikiName} points mismatch: Jolpi=${jPts}, StatsF1=${sResult.points}`);
+  }
+}
 
-  return results;
+function buildStatsF1ResultMap(statsF1Results: StatsF1DriverResult[]): Map<string, StatsF1DriverResult> {
+  const map = new Map<string, StatsF1DriverResult>();
+  for (const entry of statsF1Results) {
+    if (entry.driverId) map.set(entry.driverId, entry);
+  }
+  return map;
+}
+
+function collectMissingInJolpi(
+  jolpiResults: any[],
+  statsF1Results: StatsF1DriverResult[]
+): string[] {
+  const jolpiDriverIds = new Set(jolpiResults.map(j => j.driver.driverId));
+  return statsF1Results
+    .filter(s => s.driverId && !jolpiDriverIds.has(s.driverId))
+    .map(s => {
+      const id = s.driverId as string;
+      const wikiName = driverIdToWikiName[id] || s.driverName;
+      return `Driver ${wikiName} (${id}) is present in StatsF1 results but missing in Jolpi.`;
+    });
 }
 
 // Compare Jolpi API results against StatsF1 results
@@ -191,78 +243,22 @@ export function verifyResults(
   jolpiResults: any[],
   statsF1Results: StatsF1DriverResult[]
 ): { success: boolean; mismatches: string[] } {
-  const mismatches: string[] = [];
-
-  // 1. Check if both have results
   if (jolpiResults.length === 0 && statsF1Results.length === 0) {
     return { success: true, mismatches: [] };
   }
-
   if (jolpiResults.length === 0 || statsF1Results.length === 0) {
-    mismatches.push(`Result counts mismatch: Jolpi=${jolpiResults.length}, StatsF1=${statsF1Results.length}`);
-    return { success: false, mismatches };
+    return {
+      success: false,
+      mismatches: [`Result counts mismatch: Jolpi=${jolpiResults.length}, StatsF1=${statsF1Results.length}`],
+    };
   }
 
-  // 2. Map and match positions
-  // Create a map of driverId -> StatsF1 result
-  const statsF1Map = new Map<string, StatsF1DriverResult>();
-  statsF1Results.forEach(r => {
-    if (r.driverId) {
-      statsF1Map.set(r.driverId, r);
-    }
-  });
+  const statsF1Map = buildStatsF1ResultMap(statsF1Results);
+  const mismatches: string[] = [];
+  for (const j of jolpiResults) {
+    collectJolpiMismatches(j, statsF1Map, mismatches);
+  }
+  mismatches.push(...collectMissingInJolpi(jolpiResults, statsF1Results));
 
-  // Check each Jolpi result
-  jolpiResults.forEach(j => {
-    const driverId = j.driver.driverId;
-    const wikiName = driverIdToWikiName[driverId] || driverId;
-    const jPos = j.positionText || j.position; // e.g. "1", "R", "D", "W"
-    const jPts = parseFloat(j.points) || 0;
-
-    const sResult = statsF1Map.get(driverId);
-    if (!sResult) {
-      mismatches.push(`Driver ${wikiName} (${driverId}) is present in Jolpi results but missing in StatsF1.`);
-      return;
-    }
-
-    // Compare positions
-    // Map position codes:
-    // Jolpi: "R" -> Retired/Retired/Accident, "D" -> Disqualified, "W" -> DNS/Did not start
-    // StatsF1: "ab" -> Retired, "dsq" -> Disqualified, "np" -> DNS, "nc" -> Not classified
-    let isMatch = false;
-    const sPos = sResult.position.toLowerCase();
-
-    if (jPos === "R" && (sPos === "ab" || sPos === "nc")) {
-      isMatch = true;
-    } else if (jPos === "D" && sPos === "dsq") {
-      isMatch = true;
-    } else if (jPos === "W" && sPos === "np") {
-      isMatch = true;
-    } else if (jPos === sPos) {
-      isMatch = true;
-    }
-
-    if (!isMatch) {
-      mismatches.push(`${wikiName} position mismatch: Jolpi="${jPos}", StatsF1="${sResult.position}"`);
-    }
-
-    // Compare points
-    if (jPts !== sResult.points) {
-      mismatches.push(`${wikiName} points mismatch: Jolpi=${jPts}, StatsF1=${sResult.points}`);
-    }
-  });
-
-  // Check for drivers present in StatsF1 but missing in Jolpi
-  const jolpiDriverIds = new Set(jolpiResults.map(j => j.driver.driverId));
-  statsF1Results.forEach(s => {
-    if (s.driverId && !jolpiDriverIds.has(s.driverId)) {
-      const wikiName = driverIdToWikiName[s.driverId] || s.driverName;
-      mismatches.push(`Driver ${wikiName} (${s.driverId}) is present in StatsF1 results but missing in Jolpi.`);
-    }
-  });
-
-  return {
-    success: mismatches.length === 0,
-    mismatches
-  };
+  return { success: mismatches.length === 0, mismatches };
 }

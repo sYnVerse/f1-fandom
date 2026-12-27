@@ -92,49 +92,50 @@ function normalizeWhitespace(pdfText: string): string {
 
 function findFp1SectionStart(normalized: string): number {
   const lower = normalized.toLowerCase();
-  let best = -1;
-  for (const marker of FP1_SECTION_MARKERS) {
-    const idx = lower.indexOf(marker);
-    if (idx !== -1 && (best === -1 || idx < best)) {
-      best = idx;
-    }
-  }
-  return best;
+  const indices = FP1_SECTION_MARKERS
+    .map(marker => lower.indexOf(marker))
+    .filter(idx => idx !== -1);
+  return indices.length > 0 ? Math.min(...indices) : -1;
 }
 
-function normalizeCarNumber(
-  rawNumber: string,
-  tla: string,
-  mainDrivers: Driver[],
-  isFp1Section: boolean
-): string {
-  const byTla = mainDrivers.find(
-    d => d.code && d.code.toUpperCase() === tla.toUpperCase()
-  );
-  if (byTla?.permanentNumber) {
-    return byTla.permanentNumber;
-  }
+interface CarNumberContext {
+  rawNumber: string;
+  tla: string;
+  mainDrivers: Driver[];
+  isFp1Section: boolean;
+}
 
-  const digits = rawNumber.trim();
+function findPermanentNumberByTla(tla: string, mainDrivers: Driver[]): string | undefined {
+  const upperTla = tla.toUpperCase();
+  const match = mainDrivers.find(d => d.code?.toUpperCase() === upperTla);
+  return match?.permanentNumber;
+}
+
+function isValidRaceNumber(segment: string): boolean {
+  const parsed = parseInt(segment, 10);
+  return parsed >= 1 && parsed <= 99;
+}
+
+function normalizeThreeDigitNumber(digits: string): string {
+  const firstTwo = digits.slice(0, 2);
+  if (isValidRaceNumber(firstTwo)) return firstTwo;
+  const lastTwo = digits.slice(1);
+  if (isValidRaceNumber(lastTwo)) return lastTwo;
+  return digits;
+}
+
+function normalizeCarNumber(ctx: CarNumberContext): string {
+  const permanent = findPermanentNumberByTla(ctx.tla, ctx.mainDrivers);
+  if (permanent) return permanent;
+
+  const digits = ctx.rawNumber.trim();
   if (!digits) return digits;
-
-  if (isFp1Section && /^[1-6]\d{2}$/.test(digits)) {
+  if (ctx.isFp1Section && /^[1-6]\d{2}$/.test(digits)) {
     return digits.slice(1);
   }
-
   if (/^\d{3}$/.test(digits)) {
-    const firstTwo = digits.slice(0, 2);
-    const lastTwo = digits.slice(1);
-    const firstTwoNum = parseInt(firstTwo, 10);
-    const lastTwoNum = parseInt(lastTwo, 10);
-    if (firstTwoNum >= 1 && firstTwoNum <= 99) {
-      return firstTwo;
-    }
-    if (lastTwoNum >= 1 && lastTwoNum <= 99) {
-      return lastTwo;
-    }
+    return normalizeThreeDigitNumber(digits);
   }
-
   return digits;
 }
 
@@ -151,15 +152,14 @@ function titleCaseName(name: string): string {
     .join(' ');
 }
 
-function parseRowsFromText(
-  text: string,
-  mainDrivers: Driver[],
-  isFp1Section: boolean
-): FiaDriverRow[] {
-  const rows: FiaDriverRow[] = [];
-  const seen = new Set<string>();
-  const starts: Array<{ index: number; rawNumber: string; tla: string }> = [];
+interface RowStart {
+  index: number;
+  rawNumber: string;
+  tla: string;
+}
 
+function findRowStarts(text: string): RowStart[] {
+  const starts: RowStart[] = [];
   ROW_START_REGEX.lastIndex = 0;
   let startMatch: RegExpExecArray | null;
   while ((startMatch = ROW_START_REGEX.exec(text)) !== null) {
@@ -169,37 +169,55 @@ function parseRowsFromText(
       tla: startMatch[2],
     });
   }
+  return starts;
+}
+
+function parseSingleRow(
+  rowBody: string,
+  start: RowStart,
+  mainDrivers: Driver[],
+  isFp1Section: boolean
+): FiaDriverRow | null {
+  if (!rowBody) return null;
+  const natMatch = rowBody.match(/^(.+?)\s+([A-Z]{3})\s+(.+)$/);
+  if (!natMatch) return null;
+
+  const [, rawName, natCode, teamAndConstructor] = natMatch;
+  if (!natCode) return null;
+  const { team, constructor } = splitTeamAndConstructor(teamAndConstructor);
+  if (!constructor) return null;
+
+  return {
+    number: normalizeCarNumber({ rawNumber: start.rawNumber, tla: start.tla, mainDrivers, isFp1Section }),
+    tla: start.tla,
+    name: titleCaseName(rawName.trim()),
+    natCode: natCode.toUpperCase(),
+    team: team.trim(),
+    constructor: constructor.trim(),
+    isFp1TestDriver: isFp1Section,
+  };
+}
+
+function parseRowsFromText(
+  text: string,
+  mainDrivers: Driver[],
+  isFp1Section: boolean
+): FiaDriverRow[] {
+  const rows: FiaDriverRow[] = [];
+  const seen = new Set<string>();
+  const starts = findRowStarts(text);
 
   for (let i = 0; i < starts.length; i++) {
     const start = starts[i];
     const sliceStart = start.index + start.rawNumber.length + 1 + start.tla.length + 1;
     const sliceEnd = i + 1 < starts.length ? starts[i + 1].index : text.length;
-    const rowBody = text.slice(sliceStart, sliceEnd).trim();
-    if (!rowBody) continue;
+    const row = parseSingleRow(text.slice(sliceStart, sliceEnd).trim(), start, mainDrivers, isFp1Section);
+    if (!row) continue;
 
-    const natMatch = rowBody.match(/^(.+?)\s+([A-Z]{3})\s+(.+)$/);
-    if (!natMatch) continue;
-
-    const [, rawName, natCode, teamAndConstructor] = natMatch;
-    if (!natCode) continue;
-    const { team, constructor } = splitTeamAndConstructor(teamAndConstructor);
-    if (!constructor) continue;
-
-    const number = normalizeCarNumber(start.rawNumber, start.tla, mainDrivers, isFp1Section);
-    const name = titleCaseName(rawName.trim());
-    const key = `${start.tla}:${name.toLowerCase()}`;
+    const key = `${row.tla}:${row.name.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
-
-    rows.push({
-      number,
-      tla: start.tla,
-      name,
-      natCode: natCode.toUpperCase(),
-      team: team.trim(),
-      constructor: constructor.trim(),
-      isFp1TestDriver: isFp1Section,
-    });
+    rows.push(row);
   }
 
   return rows;
@@ -239,6 +257,13 @@ export function buildDriverNameLookup(rows: FiaDriverRow[]): Map<string, FiaDriv
   return lookup;
 }
 
+function rowMatchesCleanName(row: FiaDriverRow, cleanName: string, lastName: string): boolean {
+  const rowLower = row.name.toLowerCase();
+  if (rowLower === cleanName) return true;
+  const hasLastName = lastName.length > 2 && rowLower.includes(lastName);
+  return hasLastName && (cleanName.includes(rowLower) || rowLower.includes(cleanName));
+}
+
 export function isDriverListedInFiaPdf(driverName: string, pdfText: string, mainDrivers: Driver[] = []): boolean {
   const { entrants, fp1TestDrivers } = parseFiaEntryListPdf(pdfText, mainDrivers);
   const allRows = [...entrants, ...fp1TestDrivers];
@@ -252,14 +277,5 @@ export function isDriverListedInFiaPdf(driverName: string, pdfText: string, main
 
   const parts = cleanName.split(/\s+/);
   const lastName = parts[parts.length - 1];
-  for (const row of allRows) {
-    const rowLower = row.name.toLowerCase();
-    if (rowLower === cleanName || rowLower.includes(lastName) && lastName.length > 2) {
-      if (cleanName.includes(rowLower) || rowLower.includes(cleanName)) {
-        return true;
-      }
-    }
-  }
-
-  return false;
+  return allRows.some(row => rowMatchesCleanName(row, cleanName, lastName));
 }
