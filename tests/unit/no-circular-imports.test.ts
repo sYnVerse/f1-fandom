@@ -5,300 +5,365 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const SRC_DIR = path.join(REPO_ROOT, 'src');
 
-function walkTsFiles(dir: string): string[] {
-  const results: string[] = [];
+type FilePath = string;
+type ModuleSpecifier = string;
+type SourceText = string;
+type ImportClause = string;
+type StatementText = string;
+type NamedBlock = string;
+
+function isTsSourceFile(fileName: FilePath): boolean {
+  return fileName.endsWith('.ts') && !fileName.endsWith('.d.ts');
+}
+
+function walkTsFiles(dir: FilePath): FilePath[] {
+  const results: FilePath[] = [];
   for (const entry of readdirSync(dir)) {
     const fullPath = path.join(dir, entry);
-    const stat = statSync(fullPath);
-    if (stat.isDirectory()) {
+    if (statSync(fullPath).isDirectory()) {
       results.push(...walkTsFiles(fullPath));
-    } else if (entry.endsWith('.ts') && !entry.endsWith('.d.ts')) {
+    } else if (isTsSourceFile(entry)) {
       results.push(fullPath);
     }
   }
   return results.sort();
 }
 
-/**
- * Replaces comments and template/string literal contents with spaces (preserving
- * newlines) while recording string literal values via their original quotes,
- * so top-level static import/export scanning never triggers on commented-out
- * code or HTML/JS embedded in template literals.
- */
-function stripCommentsAndBodies(source: string): string {
-  const out: string[] = [];
-  let i = 0;
-  const len = source.length;
-  let templateBraceDepths: number[] = [];
+interface ScanState {
+  source: SourceText;
+  index: number;
+  out: string[];
+  templateBraces: number[];
+}
 
-  while (i < len) {
-    const ch = source[i];
-    const next = source[i + 1];
+function blankOrNewline(ch: SourceText): SourceText {
+  return ch === '\n' ? '\n' : ' ';
+}
 
-    // Single-line comment
-    if (ch === '/' && next === '/') {
-      while (i < len && source[i] !== '\n') {
-        out.push(' ');
-        i++;
-      }
+function skipLineComment(state: ScanState): void {
+  const { source } = state;
+  while (state.index < source.length && source[state.index] !== '\n') {
+    state.out.push(' ');
+    state.index++;
+  }
+}
+
+function skipBlockComment(state: ScanState): void {
+  const { source } = state;
+  state.out.push(' ', ' ');
+  state.index += 2;
+  while (state.index < source.length) {
+    if (source[state.index] === '*' && source[state.index + 1] === '/') {
+      state.out.push(' ', ' ');
+      state.index += 2;
+      return;
+    }
+    state.out.push(blankOrNewline(source[state.index]));
+    state.index++;
+  }
+}
+
+function consumeQuotedEscape(state: ScanState): void {
+  state.out.push(state.source[state.index], state.source[state.index + 1]);
+  state.index += 2;
+}
+
+function copyQuotedString(state: ScanState): void {
+  const { source } = state;
+  const quote = source[state.index];
+  state.out.push(quote);
+  state.index++;
+  while (state.index < source.length && source[state.index] !== quote) {
+    if (source[state.index] === '\\' && state.index + 1 < source.length) {
+      consumeQuotedEscape(state);
       continue;
     }
+    state.out.push(source[state.index]);
+    state.index++;
+  }
+  if (state.index < source.length) {
+    state.out.push(source[state.index]);
+    state.index++;
+  }
+}
 
-    // Multi-line comment
-    if (ch === '/' && next === '*') {
-      out.push(' ', ' ');
-      i += 2;
-      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) {
-        out.push(source[i] === '\n' ? '\n' : ' ');
-        i++;
-      }
-      if (i < len) {
-        out.push(' ', ' ');
-        i += 2;
-      }
-      continue;
-    }
+function consumeTemplateEscape(state: ScanState): void {
+  state.out.push(blankOrNewline(state.source[state.index + 1]));
+  state.index += 2;
+}
 
-    // Regex literal not fully lexed; single/double quoted strings preserved intact
-    // so module specifiers remain readable.
-    if (ch === "'" || ch === '"') {
-      const quote = ch;
-      out.push(ch);
-      i++;
-      while (i < len && source[i] !== quote) {
-        if (source[i] === '\\' && i + 1 < len) {
-          out.push(source[i], source[i + 1]);
-          i += 2;
-          continue;
-        }
-        out.push(source[i]);
-        i++;
-      }
-      if (i < len) {
-        out.push(source[i]);
-        i++;
-      }
-      continue;
-    }
-
-    // Template literal: blank its static text, keep ${...} expressions scanned
+function skipTemplateText(state: ScanState): void {
+  const { source } = state;
+  state.out.push(' ');
+  state.index++;
+  while (state.index < source.length) {
+    const ch = source[state.index];
     if (ch === '`') {
-      out.push(' ');
-      i++;
-      while (i < len && source[i] !== '`') {
-        if (source[i] === '\\' && i + 1 < len) {
-          out.push(source[i + 1] === '\n' ? '\n' : ' ');
-          i += 2;
-          continue;
-        }
-        if (source[i] === '$' && source[i + 1] === '{') {
-          templateBraceDepths.push(0);
-          out.push(' ', ' ');
-          i += 2;
-          break;
-        }
-        out.push(source[i] === '\n' ? '\n' : ' ');
-        i++;
-      }
-      if (i < len && source[i] === '`') {
-        out.push(' ');
-        i++;
-      }
+      state.out.push(' ');
+      state.index++;
+      return;
+    }
+    if (ch === '\\' && state.index + 1 < source.length) {
+      consumeTemplateEscape(state);
       continue;
     }
-
-    // Track braces inside active template interpolation
-    if (templateBraceDepths.length > 0) {
-      if (ch === '{') {
-        templateBraceDepths[templateBraceDepths.length - 1]++;
-        out.push(' ');
-        i++;
-        continue;
-      }
-      if (ch === '}') {
-        const top = templateBraceDepths[templateBraceDepths.length - 1];
-        if (top > 0) {
-          templateBraceDepths[templateBraceDepths.length - 1]--;
-          out.push(' ');
-          i++;
-          continue;
-        }
-        // End of ${...}; resume blanking template string until ` or next ${
-        templateBraceDepths.pop();
-        out.push(' ');
-        i++;
-        while (i < len && source[i] !== '`') {
-          if (source[i] === '\\' && i + 1 < len) {
-            out.push(source[i + 1] === '\n' ? '\n' : ' ');
-            i += 2;
-            continue;
-          }
-          if (source[i] === '$' && source[i + 1] === '{') {
-            templateBraceDepths.push(0);
-            out.push(' ', ' ');
-            i += 2;
-            break;
-          }
-          out.push(source[i] === '\n' ? '\n' : ' ');
-          i++;
-        }
-        if (i < len && source[i] === '`') {
-          out.push(' ');
-          i++;
-        }
-        continue;
-      }
+    if (ch === '$' && source[state.index + 1] === '{') {
+      state.templateBraces.push(0);
+      state.out.push(' ', ' ');
+      state.index += 2;
+      return;
     }
-
-    out.push(ch);
-    i++;
+    state.out.push(blankOrNewline(ch));
+    state.index++;
   }
-
-  return out.join('');
 }
 
-function areAllNamedSpecifiersTypeOnly(namedBlock: string): boolean {
-  const parts = namedBlock
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return true;
-  return parts.every((part) => /^type\s+/.test(part));
-}
+function handleTemplateBrace(state: ScanState): boolean {
+  const depth = state.templateBraces.length;
+  if (depth === 0) return false;
 
-function isTypeOnlyImportOrExportClause(clause: string): boolean {
-  const trimmed = clause.trim();
-  // `import type ...` or `export type ...`
-  if (/^type(?:\s+|\{|\*)/.test(trimmed)) return true;
+  const ch = state.source[state.index];
+  if (ch === '{') {
+    state.templateBraces[depth - 1]++;
+    state.out.push(' ');
+    state.index++;
+    return true;
+  }
+  if (ch !== '}') return false;
 
-  // Side-effect import (`import './foo'`) has empty clause -> runtime
-  if (!trimmed) return false;
-
-  // Namespace import/export (`* as ns` or `*`) -> runtime
-  if (trimmed.startsWith('*')) return false;
-
-  // Only named specifiers (`{ ... }`) -> type-only iff every specifier has `type `
-  const namedOnly = trimmed.match(/^\{([\s\S]*)\}$/);
-  if (namedOnly) {
-    return areAllNamedSpecifiersTypeOnly(namedOnly[1]);
+  if (state.templateBraces[depth - 1] > 0) {
+    state.templateBraces[depth - 1]--;
+    state.out.push(' ');
+    state.index++;
+    return true;
   }
 
-  // Default binding (possibly followed by named specifiers) -> runtime
+  state.templateBraces.pop();
+  skipTemplateText(state);
+  return true;
+}
+
+function handleSlashToken(state: ScanState): boolean {
+  const next = state.source[state.index + 1];
+  if (next === '/') {
+    skipLineComment(state);
+    return true;
+  }
+  if (next === '*') {
+    skipBlockComment(state);
+    return true;
+  }
   return false;
 }
 
+function handleQuoteOrTemplate(state: ScanState): boolean {
+  const ch = state.source[state.index];
+  if (ch === "'" || ch === '"') {
+    copyQuotedString(state);
+    return true;
+  }
+  if (ch === '`') {
+    skipTemplateText(state);
+    return true;
+  }
+  return false;
+}
+
+function advanceScanner(state: ScanState): void {
+  const handled =
+    (state.source[state.index] === '/' && handleSlashToken(state)) ||
+    handleQuoteOrTemplate(state) ||
+    handleTemplateBrace(state);
+  if (!handled) {
+    state.out.push(state.source[state.index]);
+    state.index++;
+  }
+}
+
 /**
- * Extracts top-level static runtime `import`/`export ... from` relative specifiers.
- * Skips type-only imports/exports, dynamic `import()`, and `require()`.
+ * Blanks comments and template literal static text while preserving newlines
+ * and quoted module specifiers, so scanning never matches commented-out code
+ * or HTML/JS embedded inside template strings.
  */
-function extractRuntimeRelativeSpecifiers(source: string): string[] {
-  const cleaned = stripCommentsAndBodies(source);
-  const specifiers: string[] = [];
-  const lines = cleaned.split('\n');
+function stripCommentsAndBodies(source: SourceText): SourceText {
+  const state: ScanState = { source, index: 0, out: [], templateBraces: [] };
+  while (state.index < source.length) {
+    advanceScanner(state);
+  }
+  return state.out.join('');
+}
 
+function areAllNamedSpecifiersTypeOnly(namedBlock: NamedBlock): boolean {
+  const parts = namedBlock.split(',').map((p) => p.trim()).filter(Boolean);
+  return parts.length === 0 || parts.every((part) => /^type\s+/.test(part));
+}
+
+function isTypeOnlyImportOrExportClause(clause: ImportClause): boolean {
+  const trimmed = clause.trim();
+  if (/^type(?:\s+|\{|\*)/.test(trimmed)) return true;
+  if (!trimmed || trimmed.startsWith('*')) return false;
+
+  const namedOnly = trimmed.match(/^\{([\s\S]*)\}$/);
+  return namedOnly ? areAllNamedSpecifiersTypeOnly(namedOnly[1]) : false;
+}
+
+interface BraceDepthUpdate {
+  text: StatementText;
+  depth: number;
+}
+
+function updateBraceDepth({ text, depth }: BraceDepthUpdate): number {
+  let nextDepth = depth;
+  for (const ch of text) {
+    if (ch === '{') nextDepth++;
+    else if (ch === '}') nextDepth = Math.max(0, nextDepth - 1);
+  }
+  return nextDepth;
+}
+
+function isStatementComplete(stmt: StatementText): boolean {
+  if (stmt.includes(';')) return true;
+  if (/\bfrom\s+['"][^'"]+['"]/.test(stmt)) return true;
+  return /^import\s+['"][^'"]+['"]/.test(stmt);
+}
+
+interface StatementCursor {
+  lines: StatementText[];
+  startIndex: number;
+}
+
+function collectStatementLines({ lines, startIndex }: StatementCursor): { stmt: StatementText; endIndex: number } {
+  let stmt = lines[startIndex];
+  let idx = startIndex;
+  while (idx + 1 < lines.length && !isStatementComplete(stmt)) {
+    idx++;
+    stmt += '\n' + lines[idx];
+  }
+  return { stmt, endIndex: idx };
+}
+
+function parseRuntimeRelativeSpecifier(stmt: StatementText): ModuleSpecifier | null {
+  const sideEffect = stmt.match(/^import\s+(['"])([^'"]+)\1/);
+  if (sideEffect) {
+    return sideEffect[2].startsWith('.') ? sideEffect[2] : null;
+  }
+
+  const fromMatch = stmt.match(/^(?:import|export)\s+([\s\S]*?)\s+from\s+(['"])([^'"]+)\2/);
+  if (!fromMatch) return null;
+
+  const [, clause, , spec] = fromMatch;
+  if (!spec.startsWith('.') || clause.includes(';')) return null;
+  return isTypeOnlyImportOrExportClause(clause) ? null : spec;
+}
+
+function startsImportOrExport(line: StatementText): boolean {
+  return /^(?:import\s|export\s+(?:type\s+)?(?:\*|\{))/.test(line);
+}
+
+function extractRuntimeRelativeSpecifiers(source: SourceText): ModuleSpecifier[] {
+  const lines = stripCommentsAndBodies(source).split('\n');
+  const specifiers: ModuleSpecifier[] = [];
   let braceDepth = 0;
-  let i = 0;
-  while (i < lines.length) {
+
+  for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const isTopLevelImportOrExport =
-      braceDepth === 0 &&
-      /^(?:import\s|export\s+(?:type\s+)?(?:\*|\{))/.test(line);
-
-    if (isTopLevelImportOrExport) {
-      // Collect single-line or multi-line statement until `;` or `from '...'` completes
-      let stmt = line;
-      let j = i;
-      while (j + 1 < lines.length && !stmt.includes(';') && !/\bfrom\s+['"][^'"]+['"]/.test(stmt) && !/^import\s+['"][^'"]+['"]/.test(stmt)) {
-        j++;
-        stmt += '\n' + lines[j];
-      }
-
-      const sideEffect = stmt.match(/^import\s+(['"])([^'"]+)\1/);
-      const fromMatch = stmt.match(/^(?:import|export)\s+([\s\S]*?)\s+from\s+(['"])([^'"]+)\2/);
-      if (sideEffect && sideEffect[2].startsWith('.')) {
-        specifiers.push(sideEffect[2]);
-      } else if (fromMatch && !fromMatch[1].includes(';') && fromMatch[3].startsWith('.')) {
-        if (!isTypeOnlyImportOrExportClause(fromMatch[1])) {
-          specifiers.push(fromMatch[3]);
-        }
-      }
-
-      for (const ch of stmt) {
-        if (ch === '{') braceDepth++;
-        else if (ch === '}') braceDepth = Math.max(0, braceDepth - 1);
-      }
-      i = j + 1;
+    if (braceDepth !== 0 || !startsImportOrExport(line)) {
+      braceDepth = updateBraceDepth({ text: line, depth: braceDepth });
       continue;
     }
-
-    for (const ch of line) {
-      if (ch === '{') braceDepth++;
-      else if (ch === '}') braceDepth = Math.max(0, braceDepth - 1);
-    }
-    i++;
+    const { stmt, endIndex } = collectStatementLines({ lines, startIndex: i });
+    const spec = parseRuntimeRelativeSpecifier(stmt);
+    if (spec) specifiers.push(spec);
+    braceDepth = updateBraceDepth({ text: stmt, depth: braceDepth });
+    i = endIndex;
   }
 
   return specifiers;
 }
 
-function resolveRelativeTsFile(fromFile: string, specifier: string, knownFiles: Set<string>): string | null {
+interface ResolveRequest {
+  fromFile: FilePath;
+  specifier: ModuleSpecifier;
+  knownFiles: Set<FilePath>;
+}
+
+function resolveRelativeTsFile({ fromFile, specifier, knownFiles }: ResolveRequest): FilePath | null {
   const base = path.resolve(path.dirname(fromFile), specifier);
-  const candidates: string[] = [
-    base,
-    `${base}.ts`,
-    path.join(base, 'index.ts'),
-  ];
+  const candidates = [base, `${base}.ts`, path.join(base, 'index.ts')];
   if (base.endsWith('.js')) {
     candidates.unshift(`${base.slice(0, -3)}.ts`);
   }
-  for (const candidate of candidates) {
-    if (knownFiles.has(candidate)) return candidate;
-  }
-  return null;
+  return candidates.find((candidate) => knownFiles.has(candidate)) ?? null;
 }
 
-function findCycles(graph: Map<string, string[]>): string[][] {
-  // 0 = unvisited, 1 = visiting, 2 = visited
-  const color = new Map<string, 0 | 1 | 2>();
-  const stack: string[] = [];
-  const cycles: string[][] = [];
-  const seenSignatures = new Set<string>();
+interface CycleSearchContext {
+  graph: Map<FilePath, FilePath[]>;
+  color: Map<FilePath, 0 | 1 | 2>;
+  stack: FilePath[];
+  cycles: FilePath[][];
+  seenSignatures: Set<string>;
+}
 
-  const nodes = Array.from(graph.keys()).sort();
+function recordCycle(ctx: CycleSearchContext, target: FilePath): void {
+  const cycleStart = ctx.stack.indexOf(target);
+  const cyclePath = [...ctx.stack.slice(cycleStart), target];
+  const sig = cyclePath.join(' -> ');
+  if (ctx.seenSignatures.has(sig)) return;
+  ctx.seenSignatures.add(sig);
+  ctx.cycles.push(cyclePath);
+}
 
-  function dfs(node: string): void {
-    color.set(node, 1);
-    stack.push(node);
+function visitNode(node: FilePath, ctx: CycleSearchContext): void {
+  ctx.color.set(node, 1);
+  ctx.stack.push(node);
 
-    for (const next of graph.get(node) ?? []) {
-      const state = color.get(next) ?? 0;
-      if (state === 1) {
-        const cycleStart = stack.indexOf(next);
-        const cyclePath = [...stack.slice(cycleStart), next];
-        const sig = cyclePath.join(' -> ');
-        if (!seenSignatures.has(sig)) {
-          seenSignatures.add(sig);
-          cycles.push(cyclePath);
-        }
-      } else if (state === 0) {
-        dfs(next);
-      }
-    }
-
-    stack.pop();
-    color.set(node, 2);
-  }
-
-  for (const node of nodes) {
-    if ((color.get(node) ?? 0) === 0) {
-      dfs(node);
+  for (const next of ctx.graph.get(node) ?? []) {
+    const state = ctx.color.get(next) ?? 0;
+    if (state === 1) {
+      recordCycle(ctx, next);
+    } else if (state === 0) {
+      visitNode(next, ctx);
     }
   }
 
-  return cycles;
+  ctx.stack.pop();
+  ctx.color.set(node, 2);
 }
 
-function toRel(absPath: string): string {
+function findCycles(graph: Map<FilePath, FilePath[]>): FilePath[][] {
+  const ctx: CycleSearchContext = {
+    graph,
+    color: new Map(),
+    stack: [],
+    cycles: [],
+    seenSignatures: new Set(),
+  };
+
+  for (const node of Array.from(graph.keys()).sort()) {
+    if ((ctx.color.get(node) ?? 0) === 0) {
+      visitNode(node, ctx);
+    }
+  }
+
+  return ctx.cycles;
+}
+
+function buildDependencyGraph(files: FilePath[]): Map<FilePath, FilePath[]> {
+  const knownFiles = new Set(files);
+  const graph = new Map<FilePath, FilePath[]>();
+
+  for (const file of files) {
+    const specs = extractRuntimeRelativeSpecifiers(readFileSync(file, 'utf8'));
+    const resolved = specs
+      .map((specifier) => resolveRelativeTsFile({ fromFile: file, specifier, knownFiles }))
+      .filter((p): p is FilePath => p !== null);
+    graph.set(file, Array.from(new Set(resolved)).sort());
+  }
+
+  return graph;
+}
+
+function toRel(absPath: FilePath): FilePath {
   return path.relative(REPO_ROOT, absPath).split(path.sep).join('/');
 }
 
@@ -307,21 +372,7 @@ describe('static circular-import guard', () => {
     const files = walkTsFiles(SRC_DIR);
     expect(files.length).toBeGreaterThan(0);
 
-    const knownFiles = new Set(files);
-    const graph = new Map<string, string[]>();
-
-    for (const file of files) {
-      const content = readFileSync(file, 'utf8');
-      const rawSpecs = extractRuntimeRelativeSpecifiers(content);
-      const deps = new Set<string>();
-      for (const spec of rawSpecs) {
-        const resolved = resolveRelativeTsFile(file, spec, knownFiles);
-        if (resolved) deps.add(resolved);
-      }
-      graph.set(file, Array.from(deps).sort());
-    }
-
-    const cycles = findCycles(graph);
+    const cycles = findCycles(buildDependencyGraph(files));
     const formatted = cycles.map((c) => c.map(toRel).join(' -> '));
     expect(formatted, `Circular runtime import(s) detected:\n${formatted.join('\n')}`).toEqual([]);
   });

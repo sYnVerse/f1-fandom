@@ -31,15 +31,6 @@ const FLAGS: Record<string, string> = {
   Argentine: '{{ARG}}',
 };
 
-export function getFlag(nationality: string): string {
-  return FLAGS[sanitizeWikiPlain(nationality, 40)] || '{{NoFlag}}';
-}
-
-export function getNationalityCode(nationality: string): string {
-  const match = (FLAGS[nationality] || '').match(/\{\{([A-Z]{3})\}\}/);
-  return match ? match[1] : '';
-}
-
 const CONSTRUCTORS: Record<string, string> = {
   mercedes: '{{GER}} {{Mercedes-CON}}',
   red_bull: '{{AUT}} {{Red Bull-CON}}',
@@ -59,43 +50,72 @@ const CONSTRUCTORS: Record<string, string> = {
   audi: '{{SUI}} {{Audi-CON}}',
 };
 
-function isMissingConstructor(id: string, constructorName: string): boolean {
-  return !id || id === 'unknown' || !constructorName || constructorName === 'Unknown';
+export type Nationality = keyof typeof FLAGS | (string & {});
+export type ConstructorId = keyof typeof CONSTRUCTORS | (string & {});
+export type ConstructorName = string;
+export type DriverId = keyof typeof DRIVER_TO_CONSTRUCTOR_2026 | (string & {});
+export type WikiTemplate = string;
+export type QualiTeamMap = Record<DriverId, WikiTemplate>;
+export type LapTimeText = string;
+export type TimeDifferential = string;
+
+interface ConstructorDescriptor {
+  id: ConstructorId;
+  name: ConstructorName;
 }
 
-export function getTeamTemplate(constructorId: string, constructorName: string): string {
+export function getFlag(nationality: Nationality): WikiTemplate {
+  return FLAGS[sanitizeWikiPlain(nationality, 40)] || '{{NoFlag}}';
+}
+
+export function getNationalityCode(nationality: Nationality): string {
+  const match = (FLAGS[nationality] || '').match(/\{\{([A-Z]{3})\}\}/);
+  return match ? match[1] : '';
+}
+
+function isMissingConstructor({ id, name }: ConstructorDescriptor): boolean {
+  return !id || id === 'unknown' || !name || name === 'Unknown';
+}
+
+export function getTeamTemplate(
+  constructorId: ConstructorId,
+  constructorName: ConstructorName
+): WikiTemplate {
   const id = String(constructorId || '').toLowerCase();
   if (CONSTRUCTORS[id]) return CONSTRUCTORS[id];
-  if (isMissingConstructor(id, constructorName)) return '{{Team-Placeholder}}';
+  if (isMissingConstructor({ id, name: constructorName })) return '{{Team-Placeholder}}';
   const safeName = sanitizeConstructorTemplateName(constructorName);
   return safeName ? `{{${safeName}-CON}}` : '{{Team-Placeholder}}';
 }
 
 /** True when a team template is usable (not a placeholder / Unknown-CON). */
-export function isUsableTeamTemplate(template: string | undefined | null): boolean {
+export function isUsableTeamTemplate(template: WikiTemplate | undefined | null): boolean {
   if (!template) return false;
   return !template.includes('Unknown-CON') && !template.includes('Team-Placeholder');
 }
 
 /** Resolve a driver's team wikitext, preferring valid quali data then the season roster map. */
 export function resolveDriverTeamTemplate(
-  driverId: string,
-  qualiTeamMap: Record<string, string>
-): string {
+  driverId: DriverId,
+  qualiTeamMap: QualiTeamMap
+): WikiTemplate {
   const fromQuali = qualiTeamMap[driverId];
   if (isUsableTeamTemplate(fromQuali)) return fromQuali;
   const constructorId = DRIVER_TO_CONSTRUCTOR_2026[driverId];
   return constructorId ? getTeamTemplate(constructorId, constructorId) : '{{Team-Placeholder}}';
 }
 
-export function parseSeconds(value: string): number {
+export function parseSeconds(value: LapTimeText): number {
   if (!value.includes(':')) return parseFloat(value);
   const [mins, secs] = value.split(':');
   return parseInt(mins, 10) * 60 + parseFloat(secs);
 }
 
 // Convert time differential (e.g. +0.087s) to absolute based on a base time
-export function convertTimeDifferentialToAbsolute(baseTime: string, differential: string): string {
+export function convertTimeDifferentialToAbsolute(
+  baseTime: LapTimeText,
+  differential: TimeDifferential
+): LapTimeText {
   if (!differential || !baseTime) return differential;
   const diffSeconds = parseFloat(differential.replace('+', '').replace('s', '').trim());
   const baseTotalSeconds = parseSeconds(baseTime);
@@ -113,6 +133,6 @@ export function convertTimeDifferentialToAbsolute(baseTime: string, differential
   return `${minutes}:${formattedSecs}`;
 }
 
-export function timeToSeconds(t: string): number {
+export function timeToSeconds(t: LapTimeText): number {
   return !t || t === 'nan' ? Infinity : parseSeconds(t);
 }
