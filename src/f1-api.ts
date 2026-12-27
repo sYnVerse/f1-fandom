@@ -8,10 +8,29 @@ import {
   CachedScheduleRace,
   ACTIVE_F1_SEASON,
 } from './f1-api-cache';
-import { trackedKvPut } from './kv-ops';
 import { extractPdfText } from './fia-pdf-parser';
-import { DRIVER_TO_CONSTRUCTOR_2026 } from './season-roster-2026';
 import { assertAllowedPracticeSessionUrl } from './url-allowlist';
+import {
+  constructorFromSeasonRoster,
+  convertOpenF1PracticeResults as convertOpenF1PracticeResultsRaw,
+  fetchOpenF1Json,
+  fetchOpenF1PracticeSession,
+  formatOpenF1PracticeTime,
+  formatOpenF1SessionSegmentTime,
+  formatOpenF1Time,
+  getOpenF1QualifyingFromRequest,
+  getOpenF1SprintQualifyingFromRequest,
+  matchOpenF1PracticeSession,
+  matchOpenF1QualifyingSession,
+  matchOpenF1SprintQualifyingSession,
+  resolveSingleDriverConstructor,
+} from './openf1-api';
+import type {
+  OpenF1PracticeSessionResult,
+  OpenF1Session,
+  OpenF1SessionDriver,
+  OpenF1SessionResult,
+} from './openf1-api';
 
 export {
   createF1ApiContext,
@@ -19,6 +38,19 @@ export {
   F1ApiContext,
   ACTIVE_F1_SEASON,
   invalidateSeasonStandingsCache,
+  fetchOpenF1Json,
+  formatOpenF1PracticeTime,
+  formatOpenF1SessionSegmentTime,
+  formatOpenF1Time,
+  matchOpenF1PracticeSession,
+  matchOpenF1QualifyingSession,
+  matchOpenF1SprintQualifyingSession,
+};
+export type {
+  OpenF1PracticeSessionResult,
+  OpenF1Session,
+  OpenF1SessionDriver,
+  OpenF1SessionResult,
 };
 
 export interface Driver {
@@ -161,9 +193,13 @@ export interface PracticeResults {
 
 const BASE_URL = 'https://api.jolpi.ca/ergast/f1';
 
+function isSaoPauloRename(raceName: string, year: number): boolean {
+  return year >= 2021 && (raceName === 'Brazilian Grand Prix' || raceName === 'Sao Paulo Grand Prix');
+}
+
 export function normalizeScheduleRaces(races: ScheduleRace[], year: number): ScheduleRace[] {
   return races.map(race => {
-    if ((race.raceName === 'Brazilian Grand Prix' || race.raceName === 'Sao Paulo Grand Prix') && year >= 2021) {
+    if (isSaoPauloRename(race.raceName, year)) {
       return { ...race, raceName: 'São Paulo Grand Prix' };
     }
     if (race.raceName === 'Barcelona Grand Prix' && year === 2026) {
@@ -257,6 +293,38 @@ function mapRaceResults(rawResults: any[]): RaceResult[] {
   }));
 }
 
+function buildQualiPositionMap(qualiResults: QualifyingResult[]): Map<string, string> {
+  const qualiMap = new Map<string, string>();
+  for (const q of qualiResults) {
+    if (q.driver?.driverId) qualiMap.set(q.driver.driverId, q.position);
+  }
+  return qualiMap;
+}
+
+function backfillMissingGridFromQuali(results: RaceResult[], qualiResults: QualifyingResult[]): void {
+  const qualiMap = buildQualiPositionMap(qualiResults);
+  for (const r of results) {
+    if (r.grid !== null && r.grid !== undefined) continue;
+    const qualiPos = r.driver?.driverId ? qualiMap.get(r.driver.driverId) : undefined;
+    if (qualiPos) r.grid = qualiPos;
+  }
+}
+
+async function applyQualifyingGridFallback(
+  year: number,
+  round: number,
+  results: RaceResult[],
+  ctx?: F1ApiContext
+): Promise<void> {
+  if (!results.some((r: any) => r.grid === null || r.grid === undefined)) return;
+  try {
+    const qualiResults = await getQualifyingResult(year, round, ctx);
+    if (qualiResults.length > 0) backfillMissingGridFromQuali(results, qualiResults);
+  } catch (e) {
+    console.error('Failed to fetch qualifying fallback for grid:', e);
+  }
+}
+
 // Fetch race results
 export async function getRaceResult(
   year: number,
@@ -274,31 +342,7 @@ export async function getRaceResult(
     return mapRaceResults(races[0][resultsKey] || []);
   });
 
-  const hasNullGrid = results.some((r: any) => r.grid === null || r.grid === undefined);
-  if (hasNullGrid) {
-    try {
-      const qualiResults = await getQualifyingResult(year, round, ctx);
-      if (qualiResults && qualiResults.length > 0) {
-        const qualiMap = new Map<string, string>();
-        qualiResults.forEach((q: any) => {
-          if (q.driver && q.driver.driverId) {
-            qualiMap.set(q.driver.driverId, q.position);
-          }
-        });
-        for (const r of results) {
-          if ((r.grid === null || r.grid === undefined) && r.driver && r.driver.driverId) {
-            const qualiPos = qualiMap.get(r.driver.driverId);
-            if (qualiPos) {
-              r.grid = qualiPos;
-            }
-          }
-        }
-      }
-    } catch (e) {
-      console.error("Failed to fetch qualifying fallback for grid:", e);
-    }
-  }
-
+  await applyQualifyingGridFallback(year, round, results, ctx);
   return results;
 }
 
@@ -380,6 +424,16 @@ export async function getSeasonDrivers(
   return cachedJolpicaJson(url, ctx, (data: any) => data.MRData.DriverTable.Drivers || []);
 }
 
+async function tryFetchDriversStep(label: string, loader: () => Promise<Driver[]>): Promise<Driver[] | null> {
+  try {
+    const drivers = await loader();
+    return drivers.length > 0 ? drivers : null;
+  } catch (e: any) {
+    console.warn(`${label}:`, e?.message || e);
+    return null;
+  }
+}
+
 /**
  * Resolve drivers for a round with bulk endpoints only.
  * Prefer the round list; on true empty/error use season drivers (1 call), then at most
@@ -390,35 +444,25 @@ export async function getDriversForRaceWithFallback(
   round: number,
   ctx?: F1ApiContext
 ): Promise<Driver[]> {
-  try {
-    const drivers = await getDriversForRace(year, round, ctx);
-    if (drivers.length > 0) return drivers;
-  } catch (e: any) {
-    console.warn(
-      `getDriversForRace(${year}, ${round}) failed; trying season drivers instead of prior-round walk:`,
-      e?.message || e
-    );
-  }
+  const current = await tryFetchDriversStep(
+    `getDriversForRace(${year}, ${round}) failed; trying season drivers instead of prior-round walk`,
+    () => getDriversForRace(year, round, ctx)
+  );
+  if (current) return current;
 
-  try {
-    const seasonDrivers = await getSeasonDrivers(year, ctx);
-    if (seasonDrivers.length > 0) return seasonDrivers;
-  } catch (e: any) {
-    console.warn(`getSeasonDrivers(${year}) failed:`, e?.message || e);
-  }
+  const season = await tryFetchDriversStep(
+    `getSeasonDrivers(${year}) failed`,
+    () => getSeasonDrivers(year, ctx)
+  );
+  if (season) return season;
 
   if (round > 1) {
-    try {
-      const prev = await getDriversForRace(year, round - 1, ctx);
-      if (prev.length > 0) return prev;
-    } catch (e: any) {
-      console.warn(
-        `getDriversForRace(${year}, ${round - 1}) prior-round fallback failed:`,
-        e?.message || e
-      );
-    }
+    const prev = await tryFetchDriversStep(
+      `getDriversForRace(${year}, ${round - 1}) prior-round fallback failed`,
+      () => getDriversForRace(year, round - 1, ctx)
+    );
+    if (prev) return prev;
   }
-
   return [];
 }
 
@@ -476,47 +520,103 @@ export function practiceDataHasGluedDriverTlas(
   return Object.values(data).some(d => driverNameHasGluedTla(d.driverName));
 }
 
+function parsePracticeRowCells(rowHtml: string): string[] {
+  const tdRegex = /<td[^>]*>([\s\S]*?)<\/td>/gi;
+  const cells: string[] = [];
+  let tdMatch: RegExpExecArray | null;
+  while ((tdMatch = tdRegex.exec(rowHtml)) !== null) {
+    let text = tdMatch[1];
+    let prev: string;
+    do {
+      prev = text;
+      text = text.replace(/<[^>]*>/g, '');
+    } while (text !== prev);
+    cells.push(text.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim());
+  }
+  return cells;
+}
+
+function buildPracticeEntryFromCells(cells: string[]): PracticeSessionData | null {
+  if (cells.length < 5 || !/^\d+$/.test(cells[0])) return null;
+  return {
+    position: cells[0],
+    number: cells[1],
+    driverName: cells[2],
+    teamName: cells[3],
+    time: cells[4],
+  };
+}
+
 // Parse HTML string from F1.com practice session results
 export function parsePracticeHTML(html: string): Record<string, PracticeSessionData> {
   const results: Record<string, PracticeSessionData> = {};
-
   const trRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
-  const tdRegex = /<td[^>]*>([\s\S]*?)<\/td>/gi;
-
-  let trMatch;
+  let trMatch: RegExpExecArray | null;
   while ((trMatch = trRegex.exec(html)) !== null) {
-    const rowHtml = trMatch[1];
-    const cells: string[] = [];
-    let tdMatch;
+    const entry = buildPracticeEntryFromCells(parsePracticeRowCells(trMatch[1]));
+    if (entry) results[entry.driverName] = entry;
+  }
+  return results;
+}
 
-    while ((tdMatch = tdRegex.exec(rowHtml)) !== null) {
-      const cleanCell = tdMatch[1]
-        .replace(/<[^>]*>/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      cells.push(cleanCell);
-    }
+const CUSTOM_DRIVER_NAME_MAP: Record<string, string> = {
+  'nico hulkenberg': 'Nico Hülkenberg',
+  'nicohulkenberghul': 'Nico Hülkenberg',
+  'nico hülkenberghul': 'Nico Hülkenberg',
+  'nico hülkenberg': 'Nico Hülkenberg',
+  'ryo hirakawa': 'Ryō Hirakawa',
+  'ryō hirakawa': 'Ryō Hirakawa',
+  'ryohirakawa': 'Ryō Hirakawa',
+  'franco colapintocol': 'Franco Colapinto',
+  'gabriel bortoletobor': 'Gabriel Bortoleto',
+  'kimi antonelliant': 'Andrea Kimi Antonelli',
+  'andrea kimi antonelliant': 'Andrea Kimi Antonelli',
+};
 
-    if (cells.length >= 5) {
-      const position = cells[0];
-      const number = cells[1];
-      const rawDriverName = cells[2];
-      const teamName = cells[3];
-      const time = cells[4];
+function buildDriverLookupMap(drivers: Driver[]): Record<string, Driver> {
+  const mapping: Record<string, Driver> = {};
+  for (const driver of drivers) {
+    const withTla = `${driver.givenName}${driver.familyName}${driver.code}`.replace(/[\s'-]/g, '');
+    const withoutTla = `${driver.givenName}${driver.familyName}`.replace(/[\s'-]/g, '');
+    mapping[withTla.toLowerCase()] = driver;
+    mapping[withoutTla.toLowerCase()] = driver;
+    mapping[driver.driverId.toLowerCase()] = driver;
+    mapping[`${driver.givenName} ${driver.familyName}`.toLowerCase()] = driver;
+  }
+  return mapping;
+}
 
-      if (/^\d+$/.test(position)) {
-        results[rawDriverName] = {
-          position,
-          number,
-          driverName: rawDriverName,
-          teamName,
-          time
-        };
-      }
+function pairFuzzyMatches(a: string, b: string): boolean {
+  return a.includes(b) || b.includes(a);
+}
+
+function findMatchingDriver(
+  rawName: string,
+  strippedRaw: string,
+  mapping: Record<string, Driver>
+): Driver | null {
+  const cleanKey = strippedRaw.replace(/[\s'-]/g, '').toLowerCase();
+  const cleanKeyWithTla = rawName.replace(/[\s'-]/g, '').toLowerCase();
+  const exact = mapping[cleanKeyWithTla] ?? mapping[cleanKey];
+  if (exact) return exact;
+
+  for (const [key, driver] of Object.entries(mapping)) {
+    if (pairFuzzyMatches(cleanKeyWithTla, key) || pairFuzzyMatches(cleanKey, key)) {
+      return driver;
     }
   }
+  return null;
+}
 
-  return results;
+function resolveCustomDriverName(rawName: string, strippedRaw: string): string {
+  const strippedLower = strippedRaw.toLowerCase();
+  const rawLower = rawName.toLowerCase();
+  for (const [key, value] of Object.entries(CUSTOM_DRIVER_NAME_MAP)) {
+    if (pairFuzzyMatches(strippedLower, key) || pairFuzzyMatches(rawLower, key)) {
+      return value;
+    }
+  }
+  return strippedRaw;
 }
 
 // Map practice results using fetched drivers to resolve name formats
@@ -525,80 +625,16 @@ export function mapDriverNames(
   drivers: Driver[]
 ): Record<string, PracticeSessionData> {
   const mappedResults: Record<string, PracticeSessionData> = {};
-
-  const mapping: Record<string, Driver> = {};
-  for (const driver of drivers) {
-    const key1 = `${driver.givenName}${driver.familyName}${driver.code}`.replace(/[\s'-]/g, '');
-    const key2 = `${driver.givenName}${driver.familyName}`.replace(/[\s'-]/g, '');
-    mapping[key1.toLowerCase()] = driver;
-    mapping[key2.toLowerCase()] = driver;
-    mapping[driver.driverId.toLowerCase()] = driver;
-    mapping[`${driver.givenName} ${driver.familyName}`.toLowerCase()] = driver;
-  }
-
-  const customMapping: Record<string, string> = {
-    'nico hulkenberg': 'Nico Hülkenberg',
-    'nicohulkenberghul': 'Nico Hülkenberg',
-    'nico hülkenberghul': 'Nico Hülkenberg',
-    'nico hülkenberg': 'Nico Hülkenberg',
-    'ryo hirakawa': 'Ryō Hirakawa',
-    'ryō hirakawa': 'Ryō Hirakawa',
-    'ryohirakawa': 'Ryō Hirakawa',
-    'franco colapintocol': 'Franco Colapinto',
-    'gabriel bortoletobor': 'Gabriel Bortoleto',
-    'kimi antonelliant': 'Andrea Kimi Antonelli',
-    'andrea kimi antonelliant': 'Andrea Kimi Antonelli'
-  };
+  const mapping = buildDriverLookupMap(drivers);
 
   for (const [rawName, data] of Object.entries(scrapedData)) {
     const strippedRaw = stripTrailingDriverTla(rawName);
-    const cleanKey = strippedRaw.replace(/[\s'-]/g, '').toLowerCase();
-    const cleanKeyWithTla = rawName.replace(/[\s'-]/g, '').toLowerCase();
-
-    let matchedDriver: Driver | null = null;
-    if (mapping[cleanKeyWithTla]) {
-      matchedDriver = mapping[cleanKeyWithTla];
-    } else if (mapping[cleanKey]) {
-      matchedDriver = mapping[cleanKey];
-    } else {
-      for (const [key, driver] of Object.entries(mapping)) {
-        if (
-          cleanKeyWithTla.includes(key) ||
-          key.includes(cleanKeyWithTla) ||
-          cleanKey.includes(key) ||
-          key.includes(cleanKey)
-        ) {
-          matchedDriver = driver;
-          break;
-        }
-      }
-    }
-
-    let resolvedName = strippedRaw;
-    if (matchedDriver) {
-      resolvedName = `${matchedDriver.givenName} ${matchedDriver.familyName}`;
-    } else {
-      const keyLower = strippedRaw.toLowerCase();
-      const keyLowerRaw = rawName.toLowerCase();
-      for (const [k, v] of Object.entries(customMapping)) {
-        if (
-          keyLower.includes(k) ||
-          k.includes(keyLower) ||
-          keyLowerRaw.includes(k) ||
-          k.includes(keyLowerRaw)
-        ) {
-          resolvedName = v;
-          break;
-        }
-      }
-    }
-
-    mappedResults[resolvedName] = {
-      ...data,
-      driverName: resolvedName
-    };
+    const matchedDriver = findMatchingDriver(rawName, strippedRaw, mapping);
+    const resolvedName = matchedDriver
+      ? `${matchedDriver.givenName} ${matchedDriver.familyName}`
+      : resolveCustomDriverName(rawName, strippedRaw);
+    mappedResults[resolvedName] = { ...data, driverName: resolvedName };
   }
-
   return mappedResults;
 }
 
@@ -734,22 +770,162 @@ export async function fetchOfficialRaceName(year: number, racingKey: string): Pr
   }
 }
 
+interface RoundJolpicaFetchOptions {
+  needQuali: boolean;
+  needGpResults: boolean;
+  needSprintResults: boolean;
+  needStandings: boolean;
+  needDrivers: boolean;
+  hasSprint: boolean;
+  needSprintQuali: boolean;
+  race?: CachedScheduleRace;
+}
+
+interface RoundBulkPayloads {
+  jolpicaQualiResults: QualifyingResult[];
+  gpResults: RaceResult[];
+  sprintResults: RaceResult[];
+  currentDrivers: DriverStanding[];
+  prevDrivers: DriverStanding[] | null;
+  currentConstructors: ConstructorStanding[];
+  prevConstructors: ConstructorStanding[] | null;
+}
+
+async function fetchRoundSessionPayloads(
+  year: number,
+  round: number,
+  options: RoundJolpicaFetchOptions,
+  ctx?: F1ApiContext
+): Promise<Pick<RoundBulkPayloads, 'jolpicaQualiResults' | 'gpResults' | 'sprintResults'>> {
+  const fetchSprint = options.needSprintResults && options.hasSprint;
+  const [jolpicaQualiResults, gpResults, sprintResults] = await Promise.all([
+    options.needQuali ? getQualifyingResult(year, round, ctx).catch(() => []) : Promise.resolve([]),
+    options.needGpResults ? getRaceResult(year, round, false, ctx).catch(() => []) : Promise.resolve([]),
+    fetchSprint ? getRaceResult(year, round, true, ctx).catch(() => []) : Promise.resolve([]),
+  ]);
+  return { jolpicaQualiResults, gpResults, sprintResults };
+}
+
+async function fetchRoundStandingsPayloads(
+  year: number,
+  round: number,
+  needStandings: boolean,
+  ctx?: F1ApiContext
+): Promise<Pick<RoundBulkPayloads, 'currentDrivers' | 'prevDrivers' | 'currentConstructors' | 'prevConstructors'>> {
+  const fetchPrev = needStandings && round > 1;
+  const [currentDrivers, prevDrivers, currentConstructors, prevConstructors] = await Promise.all([
+    needStandings ? getDriverStandings(year, round, ctx).catch(() => []) : Promise.resolve([]),
+    fetchPrev ? getDriverStandings(year, round - 1, ctx).catch(() => null) : Promise.resolve(null),
+    needStandings ? getConstructorStandings(year, round, ctx).catch(() => []) : Promise.resolve([]),
+    fetchPrev ? getConstructorStandings(year, round - 1, ctx).catch(() => null) : Promise.resolve(null),
+  ]);
+  return { currentDrivers, prevDrivers, currentConstructors, prevConstructors };
+}
+
+async function fetchRoundBulkPayloads(
+  year: number,
+  round: number,
+  options: RoundJolpicaFetchOptions,
+  ctx?: F1ApiContext
+): Promise<RoundBulkPayloads> {
+  const [sessions, standings] = await Promise.all([
+    fetchRoundSessionPayloads(year, round, options, ctx),
+    fetchRoundStandingsPayloads(year, round, options.needStandings, ctx),
+  ]);
+  return { ...sessions, ...standings };
+}
+
+function findRaceForRound(
+  round: number,
+  explicitRace: CachedScheduleRace | undefined,
+  ctx?: F1ApiContext
+): CachedScheduleRace | undefined {
+  return explicitRace ?? ctx?.schedule?.find(r => parseInt(r.round, 10) === round);
+}
+
+async function resolveRoundDrivers(
+  year: number,
+  round: number,
+  bulk: RoundBulkPayloads,
+  ctx?: F1ApiContext
+): Promise<Driver[]> {
+  const derived = driversFromBulkPayloads({
+    standings: bulk.currentDrivers.length > 0 ? bulk.currentDrivers : bulk.prevDrivers,
+    results: [...bulk.gpResults, ...bulk.sprintResults],
+    quali: bulk.jolpicaQualiResults,
+  });
+  if (derived.length > 0) return derived;
+  return getDriversForRaceWithFallback(year, round, ctx).catch(() => []);
+}
+
+async function applyOpenF1QualifyingFallback(
+  year: number,
+  round: number,
+  race: CachedScheduleRace | undefined,
+  bulk: RoundBulkPayloads,
+  drivers: Driver[],
+  ctx?: F1ApiContext
+): Promise<QualifyingResult[]> {
+  const jolpicaQuali = bulk.jolpicaQualiResults;
+  if (hasQualifyingSessionTimes(jolpicaQuali) || !race) return jolpicaQuali;
+
+  const openF1Quali = await getOpenF1QualifyingFromRequest({
+    year,
+    round,
+    race,
+    ctx,
+    currentDrivers: bulk.currentDrivers,
+    prevDrivers: bulk.prevDrivers,
+    driversForRound: drivers,
+  }).catch(e => {
+    console.error('Failed to fetch OpenF1 Qualifying results:', e);
+    return [] as QualifyingResult[];
+  });
+
+  if (hasQualifyingSessionTimes(openF1Quali)) {
+    const reason = jolpicaQuali.length > 0 ? 'lacked times' : 'empty';
+    console.log(`Jolpica qualifying ${reason} for round ${round}; using OpenF1 fallback (${openF1Quali.length} drivers).`);
+    return openF1Quali;
+  }
+  if (jolpicaQuali.length > 0) {
+    console.log(`Qualifying results for round ${round} have driver order but no session times yet; will retry later.`);
+  }
+  return jolpicaQuali;
+}
+
+async function fetchRoundSprintQuali(
+  year: number,
+  round: number,
+  race: CachedScheduleRace | undefined,
+  bulk: RoundBulkPayloads,
+  drivers: Driver[],
+  ctx?: F1ApiContext
+): Promise<QualifyingResult[]> {
+  if (!race) {
+    console.warn(`Could not find race for round ${round} in schedule cache for Sprint Qualifying fetch.`);
+    return [];
+  }
+  return getOpenF1SprintQualifyingFromRequest({
+    year,
+    round,
+    race,
+    ctx,
+    currentDrivers: bulk.currentDrivers,
+    prevDrivers: bulk.prevDrivers,
+    driversForRound: drivers,
+  }).catch(e => {
+    console.error('Failed to fetch OpenF1 Sprint Qualifying results:', e);
+    return [];
+  });
+}
+
 /**
  * Batch-fetch Jolpica data for a race round in one pass (deduplicated via ctx).
  */
 export async function fetchRoundJolpicaData(
   year: number,
   round: number,
-  options: {
-    needQuali: boolean;
-    needGpResults: boolean;
-    needSprintResults: boolean;
-    needStandings: boolean;
-    needDrivers: boolean;
-    hasSprint: boolean;
-    needSprintQuali: boolean;
-    race?: CachedScheduleRace;
-  },
+  options: RoundJolpicaFetchOptions,
   ctx?: F1ApiContext
 ): Promise<{
   qualiResults: QualifyingResult[];
@@ -762,111 +938,28 @@ export async function fetchRoundJolpicaData(
   currentConstructors: ConstructorStanding[];
   prevConstructors: ConstructorStanding[] | null;
 }> {
-  const {
-    needQuali,
-    needGpResults,
-    needSprintResults,
-    needStandings,
-    needDrivers,
-    hasSprint,
-    needSprintQuali,
-    race: raceForRound,
-  } = options;
+  const bulk = await fetchRoundBulkPayloads(year, round, options, ctx);
+  const needDrivers = options.needDrivers || options.needSprintQuali || options.needQuali;
+  const drivers = needDrivers ? await resolveRoundDrivers(year, round, bulk, ctx) : [];
+  const race = findRaceForRound(round, options.race, ctx);
 
-  // Fetch bulk round payloads in parallel. Drivers are derived from these when possible
-  // so we avoid a separate /drivers.json call (and never fan out per-driver constructor URLs).
-  const [
-    jolpicaQualiResults,
-    gpResults,
-    sprintResults,
-    currentDrivers,
-    prevDrivers,
-    currentConstructors,
-    prevConstructors,
-  ] = await Promise.all([
-    needQuali ? getQualifyingResult(year, round, ctx).catch(() => []) : Promise.resolve([]),
-    needGpResults ? getRaceResult(year, round, false, ctx).catch(() => []) : Promise.resolve([]),
-    needSprintResults && hasSprint ? getRaceResult(year, round, true, ctx).catch(() => []) : Promise.resolve([]),
-    needStandings ? getDriverStandings(year, round, ctx).catch(() => []) : Promise.resolve([]),
-    needStandings && round > 1 ? getDriverStandings(year, round - 1, ctx).catch(() => null) : Promise.resolve(null),
-    needStandings ? getConstructorStandings(year, round, ctx).catch(() => []) : Promise.resolve([]),
-    needStandings && round > 1 ? getConstructorStandings(year, round - 1, ctx).catch(() => null) : Promise.resolve(null),
-  ]);
-
-  let drivers: Driver[] = [];
-  if (needDrivers || needSprintQuali || needQuali) {
-    drivers = driversFromBulkPayloads({
-      standings: currentDrivers.length > 0 ? currentDrivers : prevDrivers,
-      results: [...gpResults, ...sprintResults],
-      quali: jolpicaQualiResults,
-    });
-    if (drivers.length === 0) {
-      drivers = await getDriversForRaceWithFallback(year, round, ctx).catch(() => []);
-    }
-  }
-
-  let qualiResults = jolpicaQualiResults;
-  if (needQuali && !hasQualifyingSessionTimes(qualiResults)) {
-    const race = raceForRound ?? ctx?.schedule?.find(r => parseInt(r.round, 10) === round);
-    if (race) {
-      const openF1Quali = await getOpenF1QualifyingResult(
-        year,
-        round,
-        race,
-        ctx,
-        currentDrivers,
-        prevDrivers,
-        drivers
-      ).catch(e => {
-        console.error("Failed to fetch OpenF1 Qualifying results:", e);
-        return [] as QualifyingResult[];
-      });
-      if (hasQualifyingSessionTimes(openF1Quali)) {
-        console.log(
-          qualiResults.length > 0
-            ? `Jolpica qualifying for round ${round} lacked times; using OpenF1 fallback (${openF1Quali.length} drivers).`
-            : `Jolpica qualifying empty for round ${round}; using OpenF1 fallback (${openF1Quali.length} drivers).`
-        );
-        qualiResults = openF1Quali;
-      } else if (qualiResults.length > 0) {
-        console.log(
-          `Qualifying results for round ${round} have driver order but no session times yet; will retry later.`
-        );
-      }
-    }
-  }
-
-  let sprintQualiResults: QualifyingResult[] = [];
-  if (needSprintQuali && hasSprint) {
-    const race = raceForRound ?? ctx?.schedule?.find(r => parseInt(r.round, 10) === round);
-    if (race) {
-      sprintQualiResults = await getOpenF1SprintQualifyingResult(
-        year,
-        round,
-        race,
-        ctx,
-        currentDrivers,
-        prevDrivers,
-        drivers
-      ).catch(e => {
-        console.error("Failed to fetch OpenF1 Sprint Qualifying results:", e);
-        return [];
-      });
-    } else {
-      console.warn(`Could not find race for round ${round} in schedule cache for Sprint Qualifying fetch.`);
-    }
-  }
+  const qualiResults = options.needQuali
+    ? await applyOpenF1QualifyingFallback(year, round, race, bulk, drivers, ctx)
+    : bulk.jolpicaQualiResults;
+  const sprintQualiResults = options.needSprintQuali && options.hasSprint
+    ? await fetchRoundSprintQuali(year, round, race, bulk, drivers, ctx)
+    : [];
 
   return {
     qualiResults,
-    gpResults,
-    sprintResults,
+    gpResults: bulk.gpResults,
+    sprintResults: bulk.sprintResults,
     sprintQualiResults,
     drivers,
-    currentDrivers,
-    prevDrivers,
-    currentConstructors,
-    prevConstructors,
+    currentDrivers: bulk.currentDrivers,
+    prevDrivers: bulk.prevDrivers,
+    currentConstructors: bulk.currentConstructors,
+    prevConstructors: bulk.prevConstructors,
   };
 }
 
@@ -904,281 +997,6 @@ export async function fetchFiaEntryListText(year: number, raceName: string): Pro
   }
 }
 
-export interface OpenF1Session {
-  session_key: number;
-  session_name: string;
-  date_start: string;
-  circuit_short_name?: string;
-  circuit_key?: number;
-  meeting_key?: number;
-}
-
-export interface OpenF1SessionResult {
-  position: number;
-  driver_number: number;
-  duration: (number | null)[];
-  gap_to_leader: (number | null)[];
-  dns: boolean;
-  dnf: boolean;
-  dsq: boolean;
-}
-
-const OPENF1_SESSION_MATCH_WINDOW_DAYS = 4;
-/** KV TTL for OpenF1 session_result payloads (practice / quali / sprint quali). */
-const OPENF1_SESSION_RESULT_CACHE_TTL_SECONDS = 86400 * 30;
-
-function normalizeCircuitToken(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function circuitsMatch(scheduleCircuitId: string, openF1ShortName: string): boolean {
-  const scheduleToken = normalizeCircuitToken(scheduleCircuitId);
-  const openF1Token = normalizeCircuitToken(openF1ShortName);
-  if (!scheduleToken || !openF1Token) return false;
-  if (scheduleToken === openF1Token || scheduleToken.includes(openF1Token) || openF1Token.includes(scheduleToken)) {
-    return true;
-  }
-
-  const aliasGroups = [
-    ['americas', 'austin'],
-    ['spa', 'spafrancorchamps'],
-    ['ricard', 'lecastellet'],
-    ['redbullring', 'spielberg'],
-    ['hungaroring', 'hungaroring'],
-    ['marinabay', 'marinabay', 'singapore'],
-    ['interlagos', 'saopaulo'],
-  ];
-  return aliasGroups.some(group =>
-    group.some(token => scheduleToken.includes(token) || token.includes(scheduleToken)) &&
-    group.some(token => openF1Token.includes(token) || token.includes(openF1Token))
-  );
-}
-
-function matchOpenF1SessionNearDate(
-  sessions: OpenF1Session[],
-  race: CachedScheduleRace,
-  targetDateStr: string
-): OpenF1Session | undefined {
-  const targetDate = new Date(`${targetDateStr}T12:00:00Z`);
-  const circuitId = race.Circuit?.circuitId;
-
-  let candidates = sessions;
-  if (circuitId) {
-    const byCircuit = sessions.filter(session =>
-      session.circuit_short_name && circuitsMatch(circuitId, session.circuit_short_name)
-    );
-    if (byCircuit.length > 0) {
-      candidates = byCircuit;
-    }
-  }
-
-  let best: OpenF1Session | undefined;
-  let bestDiffMs = Infinity;
-  for (const session of candidates) {
-    const sessionDate = new Date(session.date_start);
-    const diffMs = Math.abs(sessionDate.getTime() - targetDate.getTime());
-    const diffDays = diffMs / (1000 * 60 * 60 * 24);
-    if (diffDays <= OPENF1_SESSION_MATCH_WINDOW_DAYS && diffMs < bestDiffMs) {
-      best = session;
-      bestDiffMs = diffMs;
-    }
-  }
-  return best;
-}
-
-/** Pick the closest Sprint Qualifying session for a race weekend (exported for tests). */
-export function matchOpenF1SprintQualifyingSession(
-  sessions: OpenF1Session[],
-  race: CachedScheduleRace,
-  round: number
-): OpenF1Session | undefined {
-  const targetDateStr = race.SprintQualifying?.date ?? race.date;
-  const best = matchOpenF1SessionNearDate(sessions, race, targetDateStr);
-  if (!best) {
-    const raceName = race.raceName || 'Unknown';
-    console.warn(`No matching OpenF1 Sprint Qualifying session found for round ${round} (${raceName})`);
-  }
-  return best;
-}
-
-/** Pick the closest Qualifying session for a race weekend (exported for tests). */
-export function matchOpenF1QualifyingSession(
-  sessions: OpenF1Session[],
-  race: CachedScheduleRace,
-  round: number
-): OpenF1Session | undefined {
-  const targetDateStr = race.Qualifying?.date ?? race.date;
-  const best = matchOpenF1SessionNearDate(sessions, race, targetDateStr);
-  if (!best) {
-    const raceName = race.raceName || 'Unknown';
-    console.warn(`No matching OpenF1 Qualifying session found for round ${round} (${raceName})`);
-  }
-  return best;
-}
-
-function buildValidatedOpenF1Url(url: string): string {
-  try {
-    if (url.includes('/../') || /\/%2e%2e\//i.test(url)) {
-      throw new Error('Invalid path');
-    }
-    
-    const parsedUrl = new URL(url);
-    
-    const allowedDomains = ['api.openf1.org'];
-    if (!allowedDomains.includes(parsedUrl.hostname)) {
-      throw new Error('Invalid host');
-    }
-    
-    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-      throw new Error('Invalid protocol');
-    }
-    
-    return parsedUrl.href;
-  } catch {
-    throw new Error('Invalid URL');
-  }
-}
-
-export async function fetchOpenF1Json<T>(
-  url: string,
-  ctx?: F1ApiContext,
-  expirationTtl?: number
-): Promise<T> {
-  const validatedUrl = buildValidatedOpenF1Url(url);
-  const cacheKey = `openf1:${validatedUrl}`;
-  if (ctx?.cache.has(cacheKey)) {
-    return ctx.cache.get(cacheKey) as T;
-  }
-
-  if (ctx) {
-    const existing = ctx.inFlight.get(cacheKey);
-    if (existing) {
-      return existing as Promise<T>;
-    }
-  }
-
-  if (ctx?.kv) {
-    const raw = await ctx.kv.get(`f1_api_cache:${cacheKey}`);
-    if (raw) {
-      const data = JSON.parse(raw);
-      ctx.cache.set(cacheKey, data);
-      return data;
-    }
-  }
-
-  const promise = (async (): Promise<T> => {
-    console.log(`Fetching from OpenF1: ${validatedUrl}`);
-    if (ctx) ctx.apiCallCount++;
-
-    const res = await fetch(validatedUrl);
-    if (!res.ok) {
-      throw new Error(`OpenF1 API error: ${res.statusText}`);
-    }
-    const rawText = await res.text();
-    const data = JSON.parse(rawText);
-
-    if (ctx) {
-      ctx.cache.set(cacheKey, data);
-      if (ctx.kv) {
-        if (expirationTtl !== undefined) {
-          await trackedKvPut(ctx.kv, `f1_api_cache:${cacheKey}`, rawText, { expirationTtl });
-        } else {
-          await trackedKvPut(ctx.kv, `f1_api_cache:${cacheKey}`, rawText);
-        }
-      }
-    }
-    return data;
-  })();
-
-  if (ctx) {
-    ctx.inFlight.set(cacheKey, promise);
-  }
-
-  try {
-    return await promise;
-  } finally {
-    if (ctx) {
-      ctx.inFlight.delete(cacheKey);
-    }
-  }
-}
-
-export function formatOpenF1Time(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined) return '';
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = (seconds % 60).toFixed(3);
-  const parts = remainingSeconds.split('.');
-  const secInt = parts[0].padStart(2, '0');
-  const secDec = parts[1] || '000';
-  
-  if (minutes > 0) {
-    return `${minutes}:${secInt}.${secDec}`;
-  }
-  return `${secInt}.${secDec}`;
-}
-
-/** Format a single SQ segment, handling DNS/DSQ and missing times (exported for tests). */
-export function formatOpenF1SessionSegmentTime(
-  seconds: number | null | undefined,
-  result: Pick<OpenF1SessionResult, 'dns' | 'dsq' | 'dnf'>,
-  segmentIndex: number
-): string {
-  if (result.dns) return segmentIndex === 0 ? 'DNS' : '';
-  if (result.dsq) return segmentIndex === 0 ? 'DSQ' : '';
-  if (seconds === null || seconds === undefined) return '';
-  return formatOpenF1Time(seconds);
-}
-
-function buildConstructorLookup(
-  currentDrivers?: DriverStanding[],
-  prevDrivers?: DriverStanding[] | null,
-  resultsWithConstructors?: Array<{ driver?: Driver; constructor?: Constructor }> | null
-): Map<string, Constructor> {
-  const lookup = new Map<string, Constructor>();
-  for (const standing of currentDrivers ?? []) {
-    if (standing.Constructors?.[0]) {
-      lookup.set(standing.Driver.driverId, standing.Constructors[0]);
-    }
-  }
-  for (const standing of prevDrivers ?? []) {
-    if (!lookup.has(standing.Driver.driverId) && standing.Constructors?.[0]) {
-      lookup.set(standing.Driver.driverId, standing.Constructors[0]);
-    }
-  }
-  for (const row of resultsWithConstructors ?? []) {
-    const id = row.driver?.driverId;
-    if (id && row.constructor && !lookup.has(id)) {
-      lookup.set(id, row.constructor);
-    }
-  }
-  return lookup;
-}
-
-function constructorFromSeasonRoster(driverId: string): Constructor | null {
-  const constructorId = DRIVER_TO_CONSTRUCTOR_2026[driverId];
-  if (!constructorId) return null;
-  return { constructorId, url: '', name: constructorId, nationality: '' };
-}
-
-/**
- * Resolve constructors without per-driver Jolpica calls.
- * Order: standings / bulk results → 2026 season roster. Never N× /drivers/{id}/constructors.json.
- */
-function resolveConstructorsForDrivers(
-  driverIds: string[],
-  currentDrivers?: DriverStanding[],
-  prevDrivers?: DriverStanding[] | null,
-  resultsWithConstructors?: Array<{ driver?: Driver; constructor?: Constructor }> | null
-): Map<string, Constructor> {
-  const lookup = buildConstructorLookup(currentDrivers, prevDrivers, resultsWithConstructors);
-  for (const driverId of new Set(driverIds)) {
-    if (lookup.has(driverId)) continue;
-    const roster = constructorFromSeasonRoster(driverId);
-    if (roster) lookup.set(driverId, roster);
-  }
-  return lookup;
-}
-
 /** @deprecated Prefer standings/results/roster — per-driver Jolpica constructor URLs are not used. */
 export async function getDriverConstructorForSeason(
   _year: number,
@@ -1195,85 +1013,15 @@ export async function getDriverConstructor(
   currentDrivers?: DriverStanding[],
   prevDrivers?: DriverStanding[] | null
 ): Promise<Constructor | null> {
-  if (currentDrivers) {
-    const s = currentDrivers.find(x => x.Driver.driverId === driverId);
-    if (s && s.Constructors && s.Constructors.length > 0) return s.Constructors[0];
-  }
-  if (prevDrivers) {
-    const s = prevDrivers.find(x => x.Driver.driverId === driverId);
-    if (s && s.Constructors && s.Constructors.length > 0) return s.Constructors[0];
-  }
-  return constructorFromSeasonRoster(driverId);
+  return resolveSingleDriverConstructor(driverId, currentDrivers, prevDrivers);
 }
 
-async function mapOpenF1SessionResultsToQualifying(
-  year: number,
-  round: number,
-  results: OpenF1SessionResult[],
-  ctx: F1ApiContext | undefined,
-  currentDrivers?: DriverStanding[],
-  prevDrivers?: DriverStanding[] | null,
-  driversForRound?: Driver[]
-): Promise<QualifyingResult[]> {
-  results.sort((a, b) => a.position - b.position);
-  const drivers = driversForRound ?? await getDriversForRaceWithFallback(year, round, ctx).catch(() => []);
-
-  const resolvedDrivers: Driver[] = [];
-  for (const r of results) {
-    const driverNumStr = r.driver_number.toString();
-    let driver = drivers.find(d => d.permanentNumber === driverNumStr);
-    if (!driver && currentDrivers) {
-      const standing = currentDrivers.find(s => s.Driver.permanentNumber === driverNumStr);
-      if (standing) driver = standing.Driver;
-    }
-    if (!driver && prevDrivers) {
-      const standing = prevDrivers.find(s => s.Driver.permanentNumber === driverNumStr);
-      if (standing) driver = standing.Driver;
-    }
-    if (!driver) {
-      driver = {
-        driverId: `driver_${driverNumStr}`,
-        permanentNumber: driverNumStr,
-        code: `DRV`,
-        url: ``,
-        givenName: `Driver`,
-        familyName: `#${driverNumStr}`,
-        dateOfBirth: ``,
-        nationality: ``,
-      };
-    }
-    resolvedDrivers.push(driver);
-  }
-
-  const constructorLookup = resolveConstructorsForDrivers(
-    resolvedDrivers.map(driver => driver.driverId),
-    currentDrivers,
-    prevDrivers
-  );
-
-  // Season roster is already applied inside resolveConstructorsForDrivers.
-  const unknownConstructor: Constructor = {
-    constructorId: 'unknown',
-    url: '',
-    name: 'Unknown',
-    nationality: '',
-  };
-
-  return results.map((r, index) => {
-    const driverNumStr = r.driver_number.toString();
-    const driver = resolvedDrivers[index];
-    const constructor = constructorLookup.get(driver.driverId) ?? unknownConstructor;
-
-    return {
-      number: driverNumStr,
-      position: r.position.toString(),
-      driver,
-      constructor,
-      Q1: formatOpenF1SessionSegmentTime(r.duration?.[0], r, 0),
-      Q2: formatOpenF1SessionSegmentTime(r.duration?.[1], r, 1),
-      Q3: formatOpenF1SessionSegmentTime(r.duration?.[2], r, 2),
-    };
-  });
+export function convertOpenF1PracticeResults(
+  results: OpenF1PracticeSessionResult[],
+  sessionDrivers: OpenF1SessionDriver[],
+  drivers: Driver[]
+): Record<string, PracticeSessionData> {
+  return convertOpenF1PracticeResultsRaw(results, sessionDrivers, drivers, mapDriverNames);
 }
 
 export async function getOpenF1SprintQualifyingResult(
@@ -1285,49 +1033,16 @@ export async function getOpenF1SprintQualifyingResult(
   prevDrivers?: DriverStanding[] | null,
   driversForRound?: Driver[]
 ): Promise<QualifyingResult[]> {
-  const sessionsUrl = `https://api.openf1.org/v1/sessions?session_name=Sprint%20Qualifying&year=${year}`;
-  let sessions = await fetchOpenF1Json<OpenF1Session[]>(sessionsUrl, ctx, 86400 * 7);
-  
-  if ((!sessions || sessions.length === 0) && sessionsUrl.includes('session_name=Sprint%20Qualifying')) {
-    const fallbackUrl = sessionsUrl.replace('session_name=Sprint%20Qualifying', 'session_name=Sprint%20Shootout');
-    sessions = await fetchOpenF1Json<OpenF1Session[]>(fallbackUrl, ctx, 86400 * 7);
-  }
-
-  if (!sessions || sessions.length === 0) {
-    console.warn(`No OpenF1 Sprint Qualifying sessions found for year ${year}`);
-    return [];
-  }
-
-  const matchedSession = matchOpenF1SprintQualifyingSession(sessions, race, round);
-  const raceName = race.raceName || 'Unknown';
-
-  if (!matchedSession) {
-    return [];
-  }
-
-  console.log(`Matched OpenF1 session_key ${matchedSession.session_key} for ${raceName}`);
-
-  const resultsUrl = `https://api.openf1.org/v1/session_result?session_key=${matchedSession.session_key}`;
-  const results = await fetchOpenF1Json<OpenF1SessionResult[]>(
-    resultsUrl,
-    ctx,
-    OPENF1_SESSION_RESULT_CACHE_TTL_SECONDS
-  );
-
-  if (!results || results.length === 0) {
-    console.warn(`No OpenF1 session results found for session_key ${matchedSession.session_key}`);
-    return [];
-  }
-
-  return mapOpenF1SessionResultsToQualifying(
+  return getOpenF1SprintQualifyingFromRequest({
     year,
     round,
-    results,
+    race,
     ctx,
     currentDrivers,
     prevDrivers,
-    driversForRound
-  );
+    driversForRound,
+    loadDriversForRound: getDriversForRaceWithFallback,
+  });
 }
 
 export async function getOpenF1QualifyingResult(
@@ -1339,168 +1054,16 @@ export async function getOpenF1QualifyingResult(
   prevDrivers?: DriverStanding[] | null,
   driversForRound?: Driver[]
 ): Promise<QualifyingResult[]> {
-  const sessionsUrl = `https://api.openf1.org/v1/sessions?session_name=Qualifying&year=${year}`;
-  const sessions = await fetchOpenF1Json<OpenF1Session[]>(sessionsUrl, ctx, 86400 * 7);
-
-  if (!sessions || sessions.length === 0) {
-    console.warn(`No OpenF1 Qualifying sessions found for year ${year}`);
-    return [];
-  }
-
-  const matchedSession = matchOpenF1QualifyingSession(sessions, race, round);
-  const raceName = race.raceName || 'Unknown';
-
-  if (!matchedSession) {
-    return [];
-  }
-
-  console.log(`Matched OpenF1 Qualifying session_key ${matchedSession.session_key} for ${raceName}`);
-
-  const resultsUrl = `https://api.openf1.org/v1/session_result?session_key=${matchedSession.session_key}`;
-  const results = await fetchOpenF1Json<OpenF1SessionResult[]>(
-    resultsUrl,
-    ctx,
-    OPENF1_SESSION_RESULT_CACHE_TTL_SECONDS
-  );
-
-  if (!results || results.length === 0) {
-    console.warn(`No OpenF1 Qualifying results found for session_key ${matchedSession.session_key}`);
-    return [];
-  }
-
-  return mapOpenF1SessionResultsToQualifying(
+  return getOpenF1QualifyingFromRequest({
     year,
     round,
-    results,
+    race,
     ctx,
     currentDrivers,
     prevDrivers,
-    driversForRound
-  );
-}
-
-export interface OpenF1PracticeSessionResult {
-  position: number;
-  driver_number: number;
-  duration?: number | null;
-  gap_to_leader?: number | null;
-  dns: boolean;
-  dnf: boolean;
-  dsq: boolean;
-}
-
-export interface OpenF1SessionDriver {
-  driver_number: number;
-  full_name: string;
-  first_name: string;
-  last_name: string;
-  team_name: string;
-  name_acronym: string;
-}
-
-function getPracticeSessionTargetDate(
-  race: CachedScheduleRace,
-  sessionNumber: 1 | 2 | 3
-): string {
-  if (sessionNumber === 1 && race.FirstPractice?.date) return race.FirstPractice.date;
-  if (sessionNumber === 2 && race.SecondPractice?.date) return race.SecondPractice.date;
-  if (sessionNumber === 3 && race.ThirdPractice?.date) return race.ThirdPractice.date;
-  return race.date;
-}
-
-/** Pick the closest OpenF1 Practice session for a race weekend (exported for tests). */
-export function matchOpenF1PracticeSession(
-  sessions: OpenF1Session[],
-  race: CachedScheduleRace,
-  round: number,
-  sessionNumber: 1 | 2 | 3
-): OpenF1Session | undefined {
-  const sessionName = `Practice ${sessionNumber}`;
-  const namedSessions = sessions.filter(s => s.session_name === sessionName);
-  if (namedSessions.length === 0) return undefined;
-
-  const targetDateStr = getPracticeSessionTargetDate(race, sessionNumber);
-  const targetDate = new Date(`${targetDateStr}T12:00:00Z`);
-  const circuitId = race.Circuit?.circuitId;
-
-  let candidates = namedSessions;
-  if (circuitId) {
-    const byCircuit = namedSessions.filter(session =>
-      session.circuit_short_name && circuitsMatch(circuitId, session.circuit_short_name)
-    );
-    if (byCircuit.length > 0) {
-      candidates = byCircuit;
-    }
-  }
-
-  let best: OpenF1Session | undefined;
-  let bestDiffMs = Infinity;
-  for (const session of candidates) {
-    const sessionDate = new Date(session.date_start);
-    const diffMs = Math.abs(sessionDate.getTime() - targetDate.getTime());
-    const diffDays = diffMs / (1000 * 60 * 60 * 24);
-    if (diffDays <= OPENF1_SESSION_MATCH_WINDOW_DAYS && diffMs < bestDiffMs) {
-      best = session;
-      bestDiffMs = diffMs;
-    }
-  }
-
-  if (!best) {
-    const raceName = race.raceName || 'Unknown';
-    console.warn(`No matching OpenF1 ${sessionName} session found for round ${round} (${raceName})`);
-  }
-  return best;
-}
-
-export function formatOpenF1PracticeTime(result: Pick<OpenF1PracticeSessionResult, 'duration' | 'dns' | 'dsq'>): string {
-  if (result.dns) return 'DNS';
-  if (result.dsq) return 'DSQ';
-  if (result.duration === null || result.duration === undefined) return '';
-  return formatOpenF1Time(result.duration);
-}
-
-function titleCaseWord(word: string): string {
-  if (!word) return word;
-  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
-}
-
-function resolveOpenF1DriverName(
-  driverNumber: number,
-  sessionDriver: OpenF1SessionDriver | undefined,
-  drivers: Driver[]
-): string {
-  const numStr = driverNumber.toString();
-  const jolpicaDriver = drivers.find(d => d.permanentNumber === numStr);
-  if (jolpicaDriver) {
-    return `${jolpicaDriver.givenName} ${jolpicaDriver.familyName}`;
-  }
-  if (sessionDriver) {
-    return `${titleCaseWord(sessionDriver.first_name)} ${titleCaseWord(sessionDriver.last_name)}`;
-  }
-  return `Driver #${numStr}`;
-}
-
-export function convertOpenF1PracticeResults(
-  results: OpenF1PracticeSessionResult[],
-  sessionDrivers: OpenF1SessionDriver[],
-  drivers: Driver[]
-): Record<string, PracticeSessionData> {
-  const driverByNumber = new Map(sessionDrivers.map(d => [d.driver_number, d]));
-  const parsed: Record<string, PracticeSessionData> = {};
-
-  for (const result of results) {
-    const sessionDriver = driverByNumber.get(result.driver_number);
-    const driverName = resolveOpenF1DriverName(result.driver_number, sessionDriver, drivers);
-    parsed[driverName] = {
-      position: result.position.toString(),
-      number: result.driver_number.toString(),
-      driverName,
-      teamName: sessionDriver?.team_name || '',
-      time: formatOpenF1PracticeTime(result),
-    };
-  }
-
-  return mapDriverNames(parsed, drivers);
+    driversForRound,
+    loadDriversForRound: getDriversForRaceWithFallback,
+  });
 }
 
 export async function getOpenF1PracticeSessionResult(
@@ -1511,41 +1074,15 @@ export async function getOpenF1PracticeSessionResult(
   drivers: Driver[],
   ctx?: F1ApiContext
 ): Promise<Record<string, PracticeSessionData> | null> {
-  const sessionName = encodeURIComponent(`Practice ${sessionNumber}`);
-  const sessionsUrl = `https://api.openf1.org/v1/sessions?session_name=${sessionName}&year=${year}`;
-  const sessions = await fetchOpenF1Json<OpenF1Session[]>(sessionsUrl, ctx, 86400 * 7);
-
-  if (!sessions || sessions.length === 0) {
-    console.warn(`No OpenF1 ${sessionName} sessions found for year ${year}`);
-    return null;
-  }
-
-  const matchedSession = matchOpenF1PracticeSession(sessions, race, round, sessionNumber);
-  if (!matchedSession) return null;
-
-  const raceName = race.raceName || 'Unknown';
-  console.log(`Matched OpenF1 ${sessionName} session_key ${matchedSession.session_key} for ${raceName}`);
-
-  const [results, sessionDrivers] = await Promise.all([
-    fetchOpenF1Json<OpenF1PracticeSessionResult[]>(
-      `https://api.openf1.org/v1/session_result?session_key=${matchedSession.session_key}`,
-      ctx,
-      OPENF1_SESSION_RESULT_CACHE_TTL_SECONDS
-    ),
-    fetchOpenF1Json<OpenF1SessionDriver[]>(
-      `https://api.openf1.org/v1/drivers?session_key=${matchedSession.session_key}`,
-      ctx,
-      86400
-    ),
-  ]);
-
-  if (!results || results.length === 0) {
-    console.warn(`No OpenF1 practice results found for session_key ${matchedSession.session_key}`);
-    return null;
-  }
-
-  results.sort((a, b) => a.position - b.position);
-  return convertOpenF1PracticeResults(results, sessionDrivers ?? [], drivers);
+  return fetchOpenF1PracticeSession({
+    year,
+    round,
+    race,
+    sessionNumber,
+    drivers,
+    ctx,
+    mapNames: mapDriverNames,
+  });
 }
 
 /** Fetch practice results from OpenF1, falling back to F1.com scraping when unavailable. */

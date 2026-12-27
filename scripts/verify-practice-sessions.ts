@@ -113,26 +113,23 @@ const unchanged = addTestDriversToEntryList(withTestDriverRows, testDrivers);
 assert(unchanged === withTestDriverRows, 'Should not duplicate existing test drivers');
 
 // --- Practice wikitext sprint vs normal weekend ---
-const practiceWikitextSprint = generatePracticeWikitext(
-  mainDrivers as any,
-  null,
-  fp1WithTestDriver,
-  null,
-  null,
-  { hasSprint: true }
-);
+const practiceWikitextSprint = generatePracticeWikitext({
+  drivers: mainDrivers as any,
+  qualiResults: null,
+  fp1: fp1WithTestDriver,
+  options: { hasSprint: true },
+});
 assert(practiceWikitextSprint.includes('|FP1'), 'Sprint weekend includes FP1 column');
 assert(!practiceWikitextSprint.includes('|FP2'), 'Sprint weekend excludes FP2 column');
 assert(practiceWikitextSprint.includes('[[Patricio O Ward]]'), 'Sprint practice table includes test driver');
 
-const practiceWikitextNormal = generatePracticeWikitext(
-  mainDrivers as any,
-  null,
-  fp1WithTestDriver,
-  fp1WithTestDriver,
-  null,
-  { hasSprint: false }
-);
+const practiceWikitextNormal = generatePracticeWikitext({
+  drivers: mainDrivers as any,
+  qualiResults: null,
+  fp1: fp1WithTestDriver,
+  fp2: fp1WithTestDriver,
+  options: { hasSprint: false },
+});
 assert(practiceWikitextNormal.includes('|FP2'), 'Normal weekend includes FP2 column');
 assert(practiceWikitextNormal.includes('|FP3'), 'Normal weekend includes FP3 column');
 
@@ -158,9 +155,9 @@ assert(
   'Team-Placeholder from quali must fall back to roster'
 );
 
-const practiceWithUnknownQuali = generatePracticeWikitext(
-  mainDrivers as any,
-  [
+const practiceWithUnknownQuali = generatePracticeWikitext({
+  drivers: mainDrivers as any,
+  qualiResults: [
     {
       number: '4',
       position: '1',
@@ -169,11 +166,9 @@ const practiceWithUnknownQuali = generatePracticeWikitext(
       Q1: '1:10.000',
     },
   ] as any,
-  fp1WithTestDriver,
-  null,
-  null,
-  { hasSprint: true }
-);
+  fp1: fp1WithTestDriver,
+  options: { hasSprint: true },
+});
 assert(
   !practiceWithUnknownQuali.includes('{{Unknown-CON}}'),
   'Practice table must not emit Unknown-CON when quali constructors are unknown'
@@ -183,14 +178,12 @@ assert(
   'Practice table should use roster team when quali constructor is unknown'
 );
 
-const practiceWithoutQuali = generatePracticeWikitext(
-  mainDrivers as any,
-  null,
-  fp1WithTestDriver,
-  null,
-  null,
-  { hasSprint: true }
-);
+const practiceWithoutQuali = generatePracticeWikitext({
+  drivers: mainDrivers as any,
+  qualiResults: null,
+  fp1: fp1WithTestDriver,
+  options: { hasSprint: true },
+});
 assert(
   !practiceWithoutQuali.includes('{{Team-Placeholder}}'),
   'Practice wikitext without quali should use roster team mapping'
@@ -208,14 +201,12 @@ const fp1WithPhantomTestDriver = {
     time: '',
   },
 };
-const practiceNoPhantoms = generatePracticeWikitext(
-  mainDrivers as any,
-  null,
-  fp1WithPhantomTestDriver,
-  null,
-  null,
-  { hasSprint: true }
-);
+const practiceNoPhantoms = generatePracticeWikitext({
+  drivers: mainDrivers as any,
+  qualiResults: null,
+  fp1: fp1WithPhantomTestDriver,
+  options: { hasSprint: true },
+});
 assert(!practiceNoPhantoms.includes('[[Paul Aron]]'), 'Should exclude test drivers without a classified session time');
 assert(practiceNoPhantoms.includes('[[Patricio O Ward]]'), 'Should still include participating test drivers');
 
@@ -245,14 +236,12 @@ const cachedHerta: import('../src/wikitext-generator').TestDriverEntry[] = [
     constructorId: 'cadillac',
   },
 ];
-const practiceWithCachedFlags = generatePracticeWikitext(
-  mainDrivers as any,
-  null,
-  fp1UnknownNationality,
-  null,
-  null,
-  { hasSprint: true, testDrivers: cachedHerta }
-);
+const practiceWithCachedFlags = generatePracticeWikitext({
+  drivers: mainDrivers as any,
+  qualiResults: null,
+  fp1: fp1UnknownNationality,
+  options: { hasSprint: true, testDrivers: cachedHerta },
+});
 assert(practiceWithCachedFlags.includes('{{USA}} [[Colton Herta]]'), 'Cached test driver flag must appear in practice table');
 assert(
   practiceWithCachedFlags.includes('{{Cadillac-Ferrari}}') || practiceWithCachedFlags.includes('Cadillac'),
@@ -280,14 +269,12 @@ const fp1GluedTla = {
 const cachedAron: import('../src/wikitext-generator').TestDriverEntry[] = [
   { number: '61', name: 'Paul Aron', flag: '{{EST}}', constructorId: 'sauber' },
 ];
-const practiceGlued = generatePracticeWikitext(
-  mainDrivers as any,
-  null,
-  fp1GluedTla,
-  null,
-  null,
-  { hasSprint: true, testDrivers: cachedAron }
-);
+const practiceGlued = generatePracticeWikitext({
+  drivers: mainDrivers as any,
+  qualiResults: null,
+  fp1: fp1GluedTla,
+  options: { hasSprint: true, testDrivers: cachedAron },
+});
 assert(practiceGlued.includes('[[Paul Aron]]'), 'Glued TLA must be stripped from test driver wiki link');
 assert(!practiceGlued.includes('[[Paul AronARO]]'), 'Must not emit glued TLA wiki link');
 assert(practiceGlued.includes('{{EST}} [[Paul Aron]]'), 'Cache lookup must match despite glued TLA on session name');
@@ -377,14 +364,12 @@ const fp1WithIwasa = {
     time: '1:09.637',
   },
 };
-const practiceWithJolpicaTestDriver = generatePracticeWikitext(
-  driversWithJolpicaTestDriver,
-  null,
-  fp1WithIwasa,
-  null,
-  null,
-  { hasSprint: true }
-);
+const practiceWithJolpicaTestDriver = generatePracticeWikitext({
+  drivers: driversWithJolpicaTestDriver,
+  qualiResults: null,
+  fp1: fp1WithIwasa,
+  options: { hasSprint: true },
+});
 assert(practiceWithJolpicaTestDriver.includes('[[Ayumu Iwasa]]'), 'FP1 test driver should appear even when listed in Jolpica drivers');
 assert(practiceWithJolpicaTestDriver.includes('1:09.637'), 'FP1 test driver should keep classified session time');
 

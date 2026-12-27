@@ -30,6 +30,56 @@ function authorityHasExplicitPort(raw: string): boolean {
   return /^\d+$/.test(authority.slice(colon + 1));
 }
 
+function constructCandidateUrl(trimmed: string, hostnameOnly: boolean): URL {
+  if (/^https:\/\//i.test(trimmed)) {
+    return new URL(trimmed);
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    throw new UrlAllowlistError('URL must use https');
+  }
+  if (hostnameOnly) {
+    return new URL(`https://${trimmed}`);
+  }
+  throw new UrlAllowlistError('URL must be an absolute https URL');
+}
+
+function parseRawHttpsUrl(trimmed: string, hostnameOnly: boolean): URL {
+  try {
+    return constructCandidateUrl(trimmed, hostnameOnly);
+  } catch (e: any) {
+    if (e instanceof UrlAllowlistError || e?.name === 'UrlAllowlistError') throw e;
+    throw new UrlAllowlistError('Invalid URL');
+  }
+}
+
+function normalizeUrlHostname(url: URL): string {
+  return url.hostname.toLowerCase().replace(/\.$/, '');
+}
+
+function assertValidHttpsSchemeAndNoUserinfo(url: URL): void {
+  if (url.protocol !== 'https:') {
+    throw new UrlAllowlistError('URL must use https');
+  }
+  if (url.username || url.password) {
+    throw new UrlAllowlistError('URL must not include userinfo');
+  }
+}
+
+function assertNoPortAndNotIpLiteral(url: URL, trimmed: string): void {
+  if (url.port !== '' || authorityHasExplicitPort(trimmed)) {
+    throw new UrlAllowlistError('URL must not include a port');
+  }
+  const host = normalizeUrlHostname(url);
+  if (!host || isIpLiteralHostname(host)) {
+    throw new UrlAllowlistError('URL must not use an IP address');
+  }
+}
+
+function validateHttpsUrlSecurity(url: URL, trimmed: string): void {
+  assertValidHttpsSchemeAndNoUserinfo(url);
+  assertNoPortAndNotIpLiteral(url, trimmed);
+}
+
 function parseHttpsUrl(raw: unknown, hostnameOnly: boolean): URL {
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new UrlAllowlistError('URL is required');
@@ -38,41 +88,26 @@ function parseHttpsUrl(raw: unknown, hostnameOnly: boolean): URL {
   if (trimmed.includes('@')) {
     throw new UrlAllowlistError('URL must not include userinfo');
   }
-
-  let url: URL;
-  try {
-    if (/^https:\/\//i.test(trimmed)) {
-      url = new URL(trimmed);
-    } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
-      throw new UrlAllowlistError('URL must use https');
-    } else if (hostnameOnly) {
-      url = new URL(`https://${trimmed}`);
-    } else {
-      throw new UrlAllowlistError('URL must be an absolute https URL');
-    }
-  } catch (e: any) {
-    if (e instanceof UrlAllowlistError || e?.name === 'UrlAllowlistError') throw e;
-    throw new UrlAllowlistError('Invalid URL');
-  }
-
-  if (url.protocol !== 'https:') {
-    throw new UrlAllowlistError('URL must use https');
-  }
-  if (url.username || url.password) {
-    throw new UrlAllowlistError('URL must not include userinfo');
-  }
-  if (url.port !== '' || authorityHasExplicitPort(trimmed)) {
-    throw new UrlAllowlistError('URL must not include a port');
-  }
-
-  let host = url.hostname.toLowerCase();
-  if (host.endsWith('.')) host = host.slice(0, -1);
-
-  if (!host || isIpLiteralHostname(host)) {
-    throw new UrlAllowlistError('URL must not use an IP address');
-  }
-
+  const url = parseRawHttpsUrl(trimmed, hostnameOnly);
+  validateHttpsUrlSecurity(url, trimmed);
   return url;
+}
+
+function assertHostnameInAllowlist(url: URL, allowedHosts: ReadonlySet<string>): string {
+  const host = normalizeUrlHostname(url);
+  if (!allowedHosts.has(host)) {
+    throw new UrlAllowlistError('Host is not allowlisted');
+  }
+  return host;
+}
+
+function hasPathTraversal(href: string): boolean {
+  return href.includes('/../') || /\/(?:%2e%2e)(?:\/|$)/i.test(href);
+}
+
+function hasNonRootUrlParts(url: URL): boolean {
+  const hasPath = Boolean(url.pathname && url.pathname !== '/');
+  return hasPath || Boolean(url.search) || Boolean(url.hash);
 }
 
 /** Exact-match allowlisted hostname (https only). Returns canonical hostname. */
@@ -81,14 +116,10 @@ export function assertAllowlistedHostname(
   allowedHosts: ReadonlySet<string>
 ): string {
   const url = parseHttpsUrl(raw, true);
-  if ((url.pathname && url.pathname !== '/') || url.search || url.hash) {
+  if (hasNonRootUrlParts(url)) {
     throw new UrlAllowlistError('Value must be a hostname only');
   }
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  if (!allowedHosts.has(host)) {
-    throw new UrlAllowlistError('Host is not allowlisted');
-  }
-  return host;
+  return assertHostnameInAllowlist(url, allowedHosts);
 }
 
 /**
@@ -101,11 +132,8 @@ export function assertAllowlistedHttpsUrl(
   pathPredicate?: (pathname: string) => boolean
 ): string {
   const url = parseHttpsUrl(raw, false);
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  if (!allowedHosts.has(host)) {
-    throw new UrlAllowlistError('Host is not allowlisted');
-  }
-  if (url.href.includes('/../') || /\/(?:%2e%2e)(?:\/|$)/i.test(url.href)) {
+  assertHostnameInAllowlist(url, allowedHosts);
+  if (hasPathTraversal(url.href)) {
     throw new UrlAllowlistError('Invalid path');
   }
   if (pathPredicate && !pathPredicate(url.pathname)) {
@@ -117,20 +145,27 @@ export function assertAllowlistedHttpsUrl(
 /** Default F1 Fandom wiki hosts (same source of truth as DEFAULT_WIKI_DOMAIN). */
 export const DEFAULT_ALLOWED_WIKI_HOSTS: readonly string[] = ['f1.fandom.com'];
 
+const INVALID_HOST_CHARS = /[:/@]/;
+
+function normalizeAllowedHostEntry(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase().replace(/\.$/, '');
+  if (!trimmed || INVALID_HOST_CHARS.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function resolveAllowedWikiHosts(env?: {
   DEFAULT_WIKI_DOMAIN?: string;
   ALLOWED_WIKI_HOSTS?: string;
 }): Set<string> {
   const hosts = new Set<string>(DEFAULT_ALLOWED_WIKI_HOSTS.map((h) => h.toLowerCase()));
-  const add = (raw?: string) => {
-    if (!raw) return;
-    const t = raw.trim().toLowerCase().replace(/\.$/, '');
-    if (!t || t.includes('://') || t.includes('/') || t.includes('@') || t.includes(':')) return;
-    hosts.add(t);
+  const addHost = (raw?: string) => {
+    const normalized = normalizeAllowedHostEntry(raw);
+    if (normalized) hosts.add(normalized);
   };
-  add(env?.DEFAULT_WIKI_DOMAIN);
+  addHost(env?.DEFAULT_WIKI_DOMAIN);
   if (env?.ALLOWED_WIKI_HOSTS) {
-    for (const part of env.ALLOWED_WIKI_HOSTS.split(',')) add(part);
+    for (const part of env.ALLOWED_WIKI_HOSTS.split(',')) addHost(part);
   }
   return hosts;
 }

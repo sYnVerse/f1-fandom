@@ -21,8 +21,7 @@ function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
 }
 
-async function main(): Promise<void> {
-  // 1. Test formatOpenF1Time
+function testTimeFormatting(): void {
   console.log('Testing formatOpenF1Time...');
   assert(formatOpenF1Time(89.273) === '1:29.273', 'Hamilton pole time format');
   assert(formatOpenF1Time(9.005) === '09.005', 'Single digit seconds format');
@@ -30,7 +29,6 @@ async function main(): Promise<void> {
   assert(formatOpenF1Time(null) === '', 'Null format');
   assert(formatOpenF1Time(undefined) === '', 'Undefined format');
 
-  // 2. Test DNS/DSQ segment formatting
   console.log('Testing formatOpenF1SessionSegmentTime...');
   assert(
     formatOpenF1SessionSegmentTime(null, { dns: true, dnf: false, dsq: false }, 0) === 'DNS',
@@ -52,8 +50,26 @@ async function main(): Promise<void> {
     formatOpenF1SessionSegmentTime(92.171, { dns: false, dnf: true, dsq: false }, 0) === '1:32.171',
     'DNF driver can still have an SQ1 time'
   );
+}
 
-  // 3. Test session matching prefers closest date and circuit
+const MIAMI_RACE = {
+  round: '6',
+  date: '2025-05-04',
+  raceName: 'Miami Grand Prix',
+  Circuit: { circuitId: 'miami' },
+  SprintQualifying: { date: '2025-05-02', time: '20:30:00Z' },
+};
+
+const AUSTRIA_RACE = {
+  round: '8',
+  date: '2026-06-28',
+  raceName: 'Austrian Grand Prix',
+  Circuit: { circuitId: 'red_bull_ring' },
+  FirstPractice: { date: '2026-06-26', time: '11:30:00Z' },
+  SecondPractice: { date: '2026-06-26', time: '15:30:00Z' },
+};
+
+function testSprintAndQualiMatching(): void {
   console.log('Testing matchOpenF1SprintQualifyingSession...');
   const sampleSessions: OpenF1Session[] = [
     {
@@ -69,7 +85,6 @@ async function main(): Promise<void> {
       circuit_short_name: 'Miami',
     },
   ];
-
   const chinaRace = {
     round: '2',
     date: '2025-03-23',
@@ -77,24 +92,15 @@ async function main(): Promise<void> {
     Circuit: { circuitId: 'shanghai' },
     SprintQualifying: { date: '2025-03-21', time: '07:30:00Z' },
   };
-  const miamiRace = {
-    round: '6',
-    date: '2025-05-04',
-    raceName: 'Miami Grand Prix',
-    Circuit: { circuitId: 'miami' },
-    SprintQualifying: { date: '2025-05-02', time: '20:30:00Z' },
-  };
-
   assert(
     matchOpenF1SprintQualifyingSession(sampleSessions, chinaRace, 2)?.session_key === 9989,
     'China GP matches Shanghai session'
   );
   assert(
-    matchOpenF1SprintQualifyingSession(sampleSessions, miamiRace, 6)?.session_key === 10024,
+    matchOpenF1SprintQualifyingSession(sampleSessions, MIAMI_RACE, 6)?.session_key === 10024,
     'Miami GP matches Miami session'
   );
 
-  // 3a. Regular qualifying session matching + blank-times helpers
   console.log('Testing matchOpenF1QualifyingSession / hasQualifyingSessionTimes...');
   const qualiSessions: OpenF1Session[] = [
     {
@@ -118,12 +124,10 @@ async function main(): Promise<void> {
   assert(!hasQualifyingSessionTimes([{ Q1: '', Q2: undefined }]), 'blank Q fields lack times');
   assert(hasQualifyingSessionTimes([{ Q1: '1:44.361' }]), 'Q1 time counts');
   assert(!qualifyingWikitextHasLapTimes('|  |\n|  |'), 'blank wikitext has no lap times');
-  assert(
-    qualifyingWikitextHasLapTimes("| '''1:44.361'''"),
-    'wikitext with lap time is detected'
-  );
+  assert(qualifyingWikitextHasLapTimes("| '''1:44.361'''"), 'wikitext with lap time is detected');
+}
 
-  // 3b. Practice session matching
+function testPracticeMatching(): void {
   console.log('Testing matchOpenF1PracticeSession...');
   const practiceSessions: OpenF1Session[] = [
     {
@@ -139,26 +143,19 @@ async function main(): Promise<void> {
       circuit_short_name: 'Spielberg',
     },
   ];
-  const austriaRace = {
-    round: '8',
-    date: '2026-06-28',
-    raceName: 'Austrian Grand Prix',
-    Circuit: { circuitId: 'red_bull_ring' },
-    FirstPractice: { date: '2026-06-26', time: '11:30:00Z' },
-    SecondPractice: { date: '2026-06-26', time: '15:30:00Z' },
-  };
   assert(
-    matchOpenF1PracticeSession(practiceSessions, austriaRace, 8, 1)?.session_key === 11308,
+    matchOpenF1PracticeSession(practiceSessions, AUSTRIA_RACE, 8, 1)?.session_key === 11308,
     'Austria FP1 matches Spielberg session'
   );
   assert(
-    matchOpenF1PracticeSession(practiceSessions, austriaRace, 8, 2)?.session_key === 11309,
+    matchOpenF1PracticeSession(practiceSessions, AUSTRIA_RACE, 8, 2)?.session_key === 11309,
     'Austria FP2 matches Spielberg session'
   );
   assert(formatOpenF1PracticeTime({ duration: 67.796, dns: false, dsq: false }) === '1:07.796', 'Practice time format');
   assert(formatOpenF1PracticeTime({ duration: null, dns: true, dsq: false }) === 'DNS', 'Practice DNS format');
+}
 
-  // 4. Test generateSprintQualifyingWikitext
+function testSprintQualifyingWikitext(): void {
   console.log('Testing generateSprintQualifyingWikitext...');
   const mockDrivers = [
     {
@@ -182,7 +179,6 @@ async function main(): Promise<void> {
       url: '',
     },
   ];
-
   const mockResults = [
     {
       number: '44',
@@ -213,8 +209,9 @@ async function main(): Promise<void> {
   assert(wikitext.includes('final_sprint_qualifying_classification.pdf'), 'Wikitext includes correct FIA file reference');
   assert(wikitext.includes('[[Lewis Hamilton]]'), 'Wikitext contains driver link');
   assert(wikitext.includes('{{Mercedes-CON}}'), 'Wikitext contains team template');
+}
 
-  // 5–6. Live OpenF1 tests (skipped when API is unavailable in this environment)
+async function testLiveOpenF1Integration(): Promise<void> {
   try {
     console.log('Testing fetchOpenF1Json in-flight dedup...');
     const ctx = createF1ApiContext();
@@ -229,7 +226,7 @@ async function main(): Promise<void> {
 
     console.log('Testing getOpenF1SprintQualifyingResult integration...');
     const integrationCtx = createF1ApiContext();
-    integrationCtx.schedule = [miamiRace];
+    integrationCtx.schedule = [MIAMI_RACE];
     const currentDrivers = await getDriverStandings(2025, 6, integrationCtx);
     const roundData = await fetchRoundJolpicaData(
       2025,
@@ -242,7 +239,7 @@ async function main(): Promise<void> {
         needDrivers: true,
         hasSprint: true,
         needSprintQuali: true,
-        race: miamiRace,
+        race: MIAMI_RACE,
       },
       integrationCtx
     );
@@ -257,7 +254,7 @@ async function main(): Promise<void> {
     const directResults = await getOpenF1SprintQualifyingResult(
       2025,
       6,
-      miamiRace,
+      MIAMI_RACE,
       integrationCtx,
       currentDrivers,
       null,
@@ -272,7 +269,7 @@ async function main(): Promise<void> {
     const austriaFp1 = await getOpenF1PracticeSessionResult(
       2026,
       8,
-      austriaRace,
+      AUSTRIA_RACE,
       1,
       roundData.drivers,
       integrationCtx
@@ -289,7 +286,14 @@ async function main(): Promise<void> {
   } catch (error: any) {
     console.log(`SKIP: OpenF1 live integration tests (${error?.message || error})`);
   }
+}
 
+async function main(): Promise<void> {
+  testTimeFormatting();
+  testSprintAndQualiMatching();
+  testPracticeMatching();
+  testSprintQualifyingWikitext();
+  await testLiveOpenF1Integration();
   console.log('verify-openf1-sync: all assertions passed');
 }
 
