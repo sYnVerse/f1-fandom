@@ -22,22 +22,22 @@ function assert(condition: boolean, message: string) {
 }
 
 // 1. Reading existing value with nested templates
-const poleteam = getInfoboxParameterValue(sampleInfobox, 'poleteam');
+const poleteam = getInfoboxParameterValue({ infobox: sampleInfobox, key: 'poleteam' });
 assert(poleteam === '{{GER}} {{Mercedes-CON}}', `Expected full poleteam, got: ${poleteam}`);
-assert(!isInfoboxParameterEmpty(poleteam), 'poleteam should not be empty');
+assert(!isInfoboxParameterEmpty({ value: poleteam }), 'poleteam should not be empty');
 
 // 2. Updating empty field works
-const withWinner = updateParameterInInfobox(sampleInfobox, 'winner', 'Max Verstappen');
+const withWinner = updateParameterInInfobox({ infobox: sampleInfobox, key: 'winner', value: 'Max Verstappen' });
 assert(
-  getInfoboxParameterValue(withWinner, 'winner') === 'Max Verstappen',
+  getInfoboxParameterValue({ infobox: withWinner, key: 'winner' }) === 'Max Verstappen',
   'Should add winner to empty field'
 );
 
 // 3. Updating populated field with same regex path must not corrupt poleteam
-const corruptedAttempt = updateParameterInInfobox(sampleInfobox, 'poleteam', '{{Mercedes-CON}}');
+const corruptedAttempt = updateParameterInInfobox({ infobox: sampleInfobox, key: 'poleteam', value: '{{Mercedes-CON}}' });
 assert(
-  getInfoboxParameterValue(corruptedAttempt, 'poleteam') === '{{Mercedes-CON}}',
-  `poleteam replace should be clean, got: ${getInfoboxParameterValue(corruptedAttempt, 'poleteam')}`
+  getInfoboxParameterValue({ infobox: corruptedAttempt, key: 'poleteam' }) === '{{Mercedes-CON}}',
+  `poleteam replace should be clean, got: ${getInfoboxParameterValue({ infobox: corruptedAttempt, key: 'poleteam' })}`
 );
 assert(
   !corruptedAttempt.includes('}}}}'),
@@ -45,7 +45,7 @@ assert(
 );
 
 // 4. Reproduce exact bug from screenshot: old regex would produce }}}}/duplicate
-const afterBadReplace = updateParameterInInfobox(sampleInfobox, 'poleteam', '{{Mercedes-CON}}');
+const afterBadReplace = updateParameterInInfobox({ infobox: sampleInfobox, key: 'poleteam', value: '{{Mercedes-CON}}' });
 assert(
   afterBadReplace.includes('| poleteam = {{Mercedes-CON}}'),
   'Single clean replacement expected'
@@ -65,17 +65,17 @@ const poleOnlyInfobox = `{{Infobox_Race
 | third =
 }}`;
 assert(
-  !isInfoboxSyncComplete(poleOnlyInfobox, { hasQualiData: true, hasSprintData: false, hasRaceData: true }),
+  !isInfoboxSyncComplete({ wikitext: poleOnlyInfobox, options: { hasQualiData: true, hasSprintData: false, hasRaceData: true } }),
   'Infobox with pole but no winner must not be considered sync-complete when race data exists'
 );
 assert(
-  !isInfoboxSyncComplete(poleOnlyInfobox, { hasQualiData: true, hasSprintData: false, hasRaceData: false }),
+  !isInfoboxSyncComplete({ wikitext: poleOnlyInfobox, options: { hasQualiData: true, hasSprintData: false, hasRaceData: false } }),
   'Infobox must not be sync-complete when race results are not yet available'
 );
 
-const completeInfobox = updateParameterInInfobox(poleOnlyInfobox, 'winner', 'Max Verstappen');
+const completeInfobox = updateParameterInInfobox({ infobox: poleOnlyInfobox, key: 'winner', value: 'Max Verstappen' });
 assert(
-  isInfoboxSyncComplete(completeInfobox, { hasQualiData: true, hasSprintData: false, hasRaceData: true }),
+  isInfoboxSyncComplete({ wikitext: completeInfobox, options: { hasQualiData: true, hasSprintData: false, hasRaceData: true } }),
   'Infobox with pole and winner should be sync-complete when race data exists'
 );
 
@@ -88,17 +88,17 @@ const sprintOnlyInfobox = `{{Infobox Sprint Race
 | winner =
 }}`;
 assert(
-  !isInfoboxSyncComplete(sprintOnlyInfobox, { hasQualiData: false, hasSprintData: true, hasRaceData: false }),
+  !isInfoboxSyncComplete({ wikitext: sprintOnlyInfobox, options: { hasQualiData: false, hasSprintData: true, hasRaceData: false } }),
   'Sprint infobox fields must not mark KV synced before race concludes'
 );
 
-const sprintWeekendComplete = updateParameterInInfobox(
-  updateParameterInInfobox(sprintOnlyInfobox, 'pole', 'Lando Norris'),
-  'winner',
-  'Lando Norris'
-);
+const sprintWeekendComplete = updateParameterInInfobox({
+  infobox: updateParameterInInfobox({ infobox: sprintOnlyInfobox, key: 'pole', value: 'Lando Norris' }),
+  key: 'winner',
+  value: 'Lando Norris',
+});
 assert(
-  isInfoboxSyncComplete(sprintWeekendComplete, { hasQualiData: true, hasSprintData: true, hasRaceData: true }),
+  isInfoboxSyncComplete({ wikitext: sprintWeekendComplete, options: { hasQualiData: true, hasSprintData: true, hasRaceData: true } }),
   'Sprint weekend infobox should be sync-complete once race winner is set'
 );
 

@@ -45,10 +45,12 @@ interface PracticeRenderContext {
   fp3Fastest: string | null;
 }
 
-function findPdfRowForPracticeName(
-  name: string,
-  pdfLookup: Map<string, FiaDriverRow> | null
-): FiaDriverRow | undefined {
+interface PracticeNameLookupArgs {
+  name: string;
+  pdfLookup: Map<string, FiaDriverRow> | null;
+}
+
+function findPdfRowForPracticeName({ name, pdfLookup }: PracticeNameLookupArgs): FiaDriverRow | undefined {
   if (!pdfLookup) return undefined;
   return (
     pdfLookup.get(name.toLowerCase()) ??
@@ -82,18 +84,20 @@ function enrichPracticeTestDriver(
 ): PracticeSessionData {
   const cached = lookupTestDriverEntry(data.driverName, cachedTestDrivers);
   const withCache = applyCachedToPracticeDriver(data, cached);
-  return applyPdfRowToPracticeDriver(withCache, findPdfRowForPracticeName(data.driverName, pdfLookup));
+  return applyPdfRowToPracticeDriver(withCache, findPdfRowForPracticeName({ name: data.driverName, pdfLookup }));
 }
 
 function firstKnownFlag(candidates: string[]): string | null {
   return candidates.find(flag => flag && flag !== '{{FIA}}') ?? null;
 }
 
-function resolvePracticeTestDriverFlag(
-  name: string,
-  cachedTestDrivers: TestDriverEntry[] | null,
-  pdfRow?: FiaDriverRow
-): string {
+interface PracticeTestDriverFlagArgs {
+  name: string;
+  cachedTestDrivers: TestDriverEntry[] | null;
+  pdfRow?: FiaDriverRow;
+}
+
+function resolvePracticeTestDriverFlag({ name, cachedTestDrivers, pdfRow }: PracticeTestDriverFlagArgs): string {
   const cached = lookupTestDriverEntry(name, cachedTestDrivers);
   const nationality = lookupTestDriverNationality(name);
   const known = firstKnownFlag([
@@ -154,18 +158,26 @@ function findFastestPracticeTime(sessionData: Record<string, PracticeSessionData
     .reduce<string | null>((best, d) => (!best || timeToSeconds(d.time) < timeToSeconds(best) ? d.time : best), null);
 }
 
-function sessionKeyMatchesDriver(entryKey: string, targetLower: string, targetCompact: string): boolean {
+interface SessionKeyMatchArgs {
+  entryKey: string;
+  targetLower: string;
+  targetCompact: string;
+}
+
+function sessionKeyMatchesDriver({ entryKey, targetLower, targetCompact }: SessionKeyMatchArgs): boolean {
   const cleanK = entryKey.toLowerCase().replace(/[\s'-]/g, '');
   return cleanK === targetCompact || cleanK.includes(targetLower) || targetLower.includes(cleanK);
 }
 
-function findSessionEntryForDriver(
-  sessionData: Record<string, PracticeSessionData>,
-  driverName: string
-): PracticeSessionData | null {
+interface SessionDriverLookupArgs {
+  sessionData: Record<string, PracticeSessionData>;
+  driverName: string;
+}
+
+function findSessionEntryForDriver({ sessionData, driverName }: SessionDriverLookupArgs): PracticeSessionData | null {
   const targetLower = driverName.toLowerCase();
   const targetCompact = targetLower.replace(/[\s'-]/g, '');
-  const matched = Object.entries(sessionData).find(([k]) => sessionKeyMatchesDriver(k, targetLower, targetCompact));
+  const matched = Object.entries(sessionData).find(([k]) => sessionKeyMatchesDriver({ entryKey: k, targetLower, targetCompact }));
   return matched ? matched[1] : null;
 }
 
@@ -173,27 +185,34 @@ function isDifferentialTime(time: string): boolean {
   return time.startsWith('+') || (time.endsWith('s') && !time.includes(':'));
 }
 
-function canConvertToAbsoluteTime(time: string, fastestTime: string | null): fastestTime is string {
+interface PracticeTimeArgs {
+  time: string;
+  fastestTime: string | null;
+}
+
+function canConvertToAbsoluteTime({ time, fastestTime }: PracticeTimeArgs): boolean {
   if (!time || time === 'No Time') return false;
   if (!fastestTime) return false;
   return isDifferentialTime(time);
 }
 
-function normalizeDisplayedPracticeTime(time: string, fastestTime: string | null): string {
-  if (!canConvertToAbsoluteTime(time, fastestTime)) return time;
-  return convertTimeDifferentialToAbsolute(fastestTime, time);
+function normalizeDisplayedPracticeTime(args: PracticeTimeArgs): string {
+  if (!args.fastestTime || !canConvertToAbsoluteTime(args)) return args.time;
+  return convertTimeDifferentialToAbsolute(args.fastestTime, args.time);
 }
 
-function renderPracticeSessionCells(
-  sessionData: Record<string, PracticeSessionData> | null,
-  fastestTime: string | null,
-  driverName: string
-): string {
+interface PracticeSessionCellsArgs {
+  sessionData: Record<string, PracticeSessionData> | null;
+  fastestTime: string | null;
+  driverName: string;
+}
+
+function renderPracticeSessionCells({ sessionData, fastestTime, driverName }: PracticeSessionCellsArgs): string {
   const dnp = '\n| colspan="2" align=center | {{abbr|DNP|Did Not Participate}}';
   if (!sessionData) return dnp;
-  const matched = findSessionEntryForDriver(sessionData, driverName);
+  const matched = findSessionEntryForDriver({ sessionData, driverName });
   if (!matched) return dnp;
-  return `\n| ${normalizeDisplayedPracticeTime(matched.time, fastestTime)}\n| align=center | ${matched.position}`;
+  return `\n| ${normalizeDisplayedPracticeTime({ time: matched.time, fastestTime })}\n| align=center | ${matched.position}`;
 }
 
 function findTestDriverConstructorId(
@@ -223,13 +242,13 @@ function renderTestDriverIdentity(
   entry: PracticeSessionData,
   ctx: PracticeRenderContext
 ): { num: string; name: string; flag: string; team: string } {
-  const pdfRow = findPdfRowForPracticeName(entry.driverName, ctx.pdfLookup);
+  const pdfRow = findPdfRowForPracticeName({ name: entry.driverName, pdfLookup: ctx.pdfLookup });
   const cached = lookupTestDriverEntry(entry.driverName, ctx.cachedTestDrivers);
   const name = sanitizeWikiLinkText(cached?.name || canonicalizeTestDriverWikiName(entry.driverName));
   return {
     num: sanitizeWikiNumber(cached?.number || pdfRow?.number || entry.number || '0'),
     name,
-    flag: resolvePracticeTestDriverFlag(name, ctx.cachedTestDrivers, pdfRow),
+    flag: resolvePracticeTestDriverFlag({ name, cachedTestDrivers: ctx.cachedTestDrivers, pdfRow }),
     team: resolveTestDriverTeamTemplate(entry, cached, pdfRow),
   };
 }
@@ -254,10 +273,10 @@ function renderPracticeTableRow(entry: Driver | PracticeSessionData, ctx: Practi
     ? renderTestDriverIdentity(entry, ctx)
     : renderRaceDriverIdentity(entry, ctx);
   let row = `\n|-\n! ${id.num}\n| ${id.flag} [[${id.name}]]\n| ${id.team}`;
-  row += renderPracticeSessionCells(ctx.fp1, ctx.fp1Fastest, id.name);
+  row += renderPracticeSessionCells({ sessionData: ctx.fp1, fastestTime: ctx.fp1Fastest, driverName: id.name });
   if (!ctx.hasSprint) {
-    row += renderPracticeSessionCells(ctx.fp2, ctx.fp2Fastest, id.name);
-    row += renderPracticeSessionCells(ctx.fp3, ctx.fp3Fastest, id.name);
+    row += renderPracticeSessionCells({ sessionData: ctx.fp2, fastestTime: ctx.fp2Fastest, driverName: id.name });
+    row += renderPracticeSessionCells({ sessionData: ctx.fp3, fastestTime: ctx.fp3Fastest, driverName: id.name });
   }
   return row;
 }
@@ -343,15 +362,18 @@ function getEntryCarNumber(entry: Driver | PracticeSessionData): number {
   return parseInt(raw || '0', 10);
 }
 
+export interface GeneratePracticeWikitextInput {
+  drivers: Driver[];
+  qualiResults: QualifyingResult[] | null;
+  fp1?: Record<string, PracticeSessionData> | null;
+  fp2?: Record<string, PracticeSessionData> | null;
+  fp3?: Record<string, PracticeSessionData> | null;
+  options?: PracticeWikitextOptions;
+}
+
 // Generate PRACTICE results wikitext
-export function generatePracticeWikitext(
-  drivers: Driver[],
-  qualiResults: QualifyingResult[] | null,
-  fp1: Record<string, PracticeSessionData> | null,
-  fp2: Record<string, PracticeSessionData> | null,
-  fp3: Record<string, PracticeSessionData> | null,
-  options?: PracticeWikitextOptions
-): string {
+export function generatePracticeWikitext(input: GeneratePracticeWikitextInput): string {
+  const { drivers, qualiResults, fp1 = null, fp2 = null, fp3 = null, options } = input;
   const ctx = buildPracticeRenderContext(drivers, qualiResults, { fp1, fp2, fp3 }, options);
   const rows = sortPracticeEntries(drivers, ctx).map(entry => renderPracticeTableRow(entry, ctx)).join('');
   return buildPracticeTableHeader(ctx.hasSprint) + rows + buildPracticeTableFooter(ctx.hasSprint);
@@ -397,26 +419,32 @@ function countPracticeDriverLinks(wikitext: string): number {
   return count;
 }
 
-function hasWorseFiaPlaceholderCount(existing: string, next: string): boolean {
+interface WikitextPair {
+  existing: string;
+  next: string;
+}
+
+function hasWorseFiaPlaceholderCount({ existing, next }: WikitextPair): boolean {
   const existingFia = (existing.match(/\{\{FIA\}\}/g) || []).length;
   const newFia = (next.match(/\{\{FIA\}\}/g) || []).length;
   return newFia > existingFia;
 }
 
-function isPracticeTableLostDrivers(existing: string, next: string): boolean {
+function isPracticeTableLostDrivers({ existing, next }: WikitextPair): boolean {
   const existingDrivers = countPracticeDriverLinks(existing);
   return existingDrivers >= 10 && countPracticeDriverLinks(next) < Math.floor(existingDrivers * 0.5);
 }
 
-function shouldSkipFallbackGluedRegression(
-  existing: string,
-  next: string,
-  existingGlued: boolean,
-  options?: { usedF1comFallback?: boolean; rawHadGluedTlas?: boolean }
-): boolean {
+interface FallbackGluedCheckArgs {
+  pair: WikitextPair;
+  existingGlued: boolean;
+  options?: { usedF1comFallback?: boolean; rawHadGluedTlas?: boolean };
+}
+
+function shouldSkipFallbackGluedRegression({ pair, existingGlued, options }: FallbackGluedCheckArgs): boolean {
   if (!options?.usedF1comFallback || !options?.rawHadGluedTlas) return false;
   if (existingGlued) return false;
-  return hasWorseFiaPlaceholderCount(existing, next);
+  return hasWorseFiaPlaceholderCount(pair);
 }
 
 /**
@@ -433,6 +461,7 @@ export function shouldSkipDegradedPracticeOverwrite(
 
   const existingGlued = practiceWikitextHasGluedDriverNames(existing);
   if (practiceWikitextHasGluedDriverNames(newPracticeWikitext) && !existingGlued) return true;
-  if (isPracticeTableLostDrivers(existing, newPracticeWikitext)) return true;
-  return shouldSkipFallbackGluedRegression(existing, newPracticeWikitext, existingGlued, options);
+  const pair: WikitextPair = { existing, next: newPracticeWikitext };
+  if (isPracticeTableLostDrivers(pair)) return true;
+  return shouldSkipFallbackGluedRegression({ pair, existingGlued, options });
 }

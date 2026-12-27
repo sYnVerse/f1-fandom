@@ -51,7 +51,12 @@ function buildFailedLogsSection(failedLogs: any[]): string {
         `;
 }
 
-function buildWarningListSection(title: string, warnings: string[]): string {
+interface WarningSectionInput {
+  title: string;
+  warnings: string[];
+}
+
+function buildWarningListSection({ title, warnings }: WarningSectionInput): string {
   if (warnings.length === 0) return '';
   const items = warnings.map(w => `<li style="margin-bottom: 6px;">${w}</li>`).join('');
   return `
@@ -133,8 +138,8 @@ function buildDailySummaryHtml(data: DailySummaryEmailData): string {
                   </tr>
                 </table>
                 ${buildFailedLogsSection(data.failedLogs)}
-                ${buildWarningListSection('Warnings (Unknown Test Driver Flags)', data.flagWarnings)}
-                ${buildWarningListSection('Warnings (F1.com Crawler Failures)', data.crawlerWarnings)}
+                ${buildWarningListSection({ title: 'Warnings (Unknown Test Driver Flags)', warnings: data.flagWarnings })}
+                ${buildWarningListSection({ title: 'Warnings (F1.com Crawler Failures)', warnings: data.crawlerWarnings })}
               </td>
             </tr>
             <tr>
@@ -148,12 +153,23 @@ function buildDailySummaryHtml(data: DailySummaryEmailData): string {
       `;
 }
 
-async function readJsonArrayFromKv(kv: any, key: string): Promise<any[]> {
+interface KvJsonArrayRequest {
+  kv: any;
+  key: string;
+}
+
+async function readJsonArrayFromKv({ kv, key }: KvJsonArrayRequest): Promise<any[]> {
   const raw = await kv.get(key);
   return raw ? JSON.parse(raw) : [];
 }
 
-async function sendResendSummaryEmail(resendApiKey: string, pacificDateStr: string, html: string): Promise<Response> {
+interface ResendSummaryEmailRequest {
+  resendApiKey: string;
+  pacificDateStr: string;
+  html: string;
+}
+
+async function sendResendSummaryEmail({ resendApiKey, pacificDateStr, html }: ResendSummaryEmailRequest): Promise<Response> {
   return fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -186,9 +202,9 @@ export async function checkAndSendDailySummary(env: any): Promise<void> {
   console.log(`Sending daily API call summary for ${pacificDateStr} Pacific Time...`);
   const logsKey = 'proxy_daily_logs';
   const [logs, flagWarnings, crawlerWarnings, kvPutCount] = await Promise.all([
-    readJsonArrayFromKv(kv, logsKey),
-    readJsonArrayFromKv(kv, 'missing_test_driver_flags'),
-    readJsonArrayFromKv(kv, 'f1_crawler_failures'),
+    readJsonArrayFromKv({ kv, key: logsKey }),
+    readJsonArrayFromKv({ kv, key: 'missing_test_driver_flags' }),
+    readJsonArrayFromKv({ kv, key: 'f1_crawler_failures' }),
     getDailyKvPutCount(kv, pacificDateStr),
   ]);
 
@@ -204,7 +220,7 @@ export async function checkAndSendDailySummary(env: any): Promise<void> {
     crawlerWarnings,
   });
 
-  const mailRes = await sendResendSummaryEmail(resendApiKey, pacificDateStr, html);
+  const mailRes = await sendResendSummaryEmail({ resendApiKey, pacificDateStr, html });
   if (!mailRes.ok) {
     console.error(`Failed to send daily summary email: ${mailRes.status} ${await mailRes.text()}`);
     return;

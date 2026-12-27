@@ -363,7 +363,7 @@ export async function getPageContent(
 
 function formatEditSummary(summary: string): string {
   const plug = '(https://christran.io/f1)';
-  return summary.includes('https://christran.io/f1') ? summary : `${summary} ${plug}`;
+  return summary.trimEnd().endsWith(plug) ? summary : `${summary} ${plug}`;
 }
 
 async function recordEditAttemptOutcome(

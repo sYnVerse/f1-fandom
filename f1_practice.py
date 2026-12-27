@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 import time
+from urllib.parse import urlparse
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
@@ -100,11 +101,13 @@ def validate_f1_url(url):
     """Validate if a URL appears to be a valid F1.com practice session URL."""
     if not url or not isinstance(url, str):
         return False
+    parsed = urlparse(url)
     checks = (
-        url.startswith('https://www.formula1.com'),
-        '/en/results/' in url,
-        '/practice/' in url,
-        url.split('/')[-1].isdigit(),
+        parsed.scheme == 'https',
+        parsed.hostname == 'www.formula1.com',
+        '/en/results/' in parsed.path,
+        '/practice/' in parsed.path,
+        parsed.path.rstrip('/').split('/')[-1].isdigit(),
     )
     return all(checks)
 

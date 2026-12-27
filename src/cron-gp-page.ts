@@ -282,8 +282,13 @@ async function applyPracticeResultsTable(
   const hasAny = hasEntries(bundle.fp1) || hasEntries(bundle.fp2) || hasEntries(bundle.fp3);
   if (!hasAny) return;
   const quali = page.data.qualiResults.length > 0 ? page.data.qualiResults : null;
-  const wikitext = generatePracticeWikitext(page.data.drivers, quali, bundle.fp1, bundle.fp2, bundle.fp3, {
-    hasSprint: !!page.state.race.Sprint, pdfText, testDrivers,
+  const wikitext = generatePracticeWikitext({
+    drivers: page.data.drivers,
+    qualiResults: quali,
+    fp1: bundle.fp1,
+    fp2: bundle.fp2,
+    fp3: bundle.fp3,
+    options: { hasSprint: !!page.state.race.Sprint, pdfText, testDrivers },
   });
   const skip = shouldSkipDegradedPracticeOverwrite(page.updatedContent, wikitext, {
     usedF1comFallback: bundle.usedF1comFallback,
@@ -291,7 +296,11 @@ async function applyPracticeResultsTable(
   });
   if (skip) return;
 
-  const header = findBestHeader(page.updatedContent, ['=== Practice Results ===', '==== Practice Results ====', '===Practice Results==='], '=== Practice Results ===');
+  const header = findBestHeader({
+    fullText: page.updatedContent,
+    options: ['=== Practice Results ===', '==== Practice Results ====', '===Practice Results==='],
+    defaultHeader: '=== Practice Results ===',
+  });
   const changed = replaceAndTrackSection(page, header, wikitext, 'Practice Results');
   await markPracticeSessionFlags(page, bundle, changed);
 }
@@ -473,13 +482,13 @@ function addRaceInfoboxUpdates(updates: Record<string, string>, state: RoundSync
 }
 
 function applyInfoboxUpdates(wikitext: string, updates: Record<string, string>): { wikitext: string; changed: boolean } {
-  const range = findInfoboxRange(wikitext);
+  const range = findInfoboxRange({ wikitext });
   if (!range) return { wikitext, changed: false };
   let infobox = range.content;
   let changed = false;
   for (const [key, val] of Object.entries(updates)) {
-    if (!isInfoboxParameterEmpty(getInfoboxParameterValue(infobox, key))) continue;
-    const next = updateParameterInInfobox(infobox, key, val);
+    if (!isInfoboxParameterEmpty({ value: getInfoboxParameterValue({ infobox, key }) })) continue;
+    const next = updateParameterInInfobox({ infobox, key, value: val });
     if (next !== infobox) { infobox = next; changed = true; }
   }
   if (!changed) return { wikitext, changed: false };
@@ -497,10 +506,13 @@ async function syncInfoboxSection(page: GpPageBuildState): Promise<void> {
     if (applied.changed) { page.updatedContent = applied.wikitext; page.changes.push('Infobox'); }
   }
   if (!page.state.timing.isRaceConcluded) return;
-  const complete = isInfoboxSyncComplete(page.updatedContent, {
-    hasQualiData: hasQualifyingSessionTimes(page.data.qualiResults),
-    hasSprintData: Boolean(page.state.race.Sprint && page.data.sprintResults.length > 0),
-    hasRaceData: page.data.gpResults.length > 0,
+  const complete = isInfoboxSyncComplete({
+    wikitext: page.updatedContent,
+    options: {
+      hasQualiData: hasQualifyingSessionTimes(page.data.qualiResults),
+      hasSprintData: Boolean(page.state.race.Sprint && page.data.sprintResults.length > 0),
+      hasRaceData: page.data.gpResults.length > 0,
+    },
   });
   if (!complete) return;
   if (page.changes.includes('Infobox')) queueSection(page, 'infobox');
@@ -520,7 +532,7 @@ function needsSprintQualiSync(page: GpPageBuildState, headers: string[]): boolea
 function syncSprintQualiTable(page: GpPageBuildState): void {
   const headers = ['====Sprint Qualifying Results====', '==== Sprint Qualifying Results ====', '=== Sprint Qualifying ===', '===Sprint Qualifying==='];
   if (!needsSprintQualiSync(page, headers)) return;
-  const best = findBestHeader(page.updatedContent, headers, '====Sprint Qualifying Results====');
+  const best = findBestHeader({ fullText: page.updatedContent, options: headers, defaultHeader: '====Sprint Qualifying Results====' });
   replaceAndTrackSection(page, best, generateSprintQualifyingWikitext(page.data.sprintQualiResults), 'Sprint Qualifying Results');
   page.pendingSections.push('sprint_qualifying');
 }
@@ -529,14 +541,18 @@ function syncQualiAndGridTables(page: GpPageBuildState): void {
   const { state, data } = page;
   if (!state.timing.isQualiConcluded || !hasQualifyingSessionTimes(data.qualiResults)) return;
   const headers = ['=== Qualifying Results ===', '==== Qualifying Results ====', '=== Qualifying ===', '==== Qualifying ===', '===Qualifying Results===', '===Qualifying==='];
-  const best = findBestHeader(page.updatedContent, headers, '=== Qualifying Results ===');
+  const best = findBestHeader({ fullText: page.updatedContent, options: headers, defaultHeader: '=== Qualifying Results ===' });
   const needsQuali = !state.gpPageSectionState.qualifying || !qualifyingWikitextHasLapTimes(getSectionContent(page.updatedContent, best));
   if (needsQuali) {
     replaceAndTrackSection(page, best, generateQualifyingWikitext(data.qualiResults), 'Qualifying Results');
     page.pendingSections.push('qualifying');
   }
   if (!state.gpPageSectionState.grid || needsQuali) {
-    const gridHeader = findBestHeader(page.updatedContent, ['==== Starting Grid ====', '=== Starting Grid ===', '==== Race Grid ====', '=== Race Grid ===', '===Grid===', '==== Grid ====', '=== Grid ==='], '==== Starting Grid ====');
+    const gridHeader = findBestHeader({
+      fullText: page.updatedContent,
+      options: ['==== Starting Grid ====', '=== Starting Grid ===', '==== Race Grid ====', '=== Race Grid ===', '===Grid===', '==== Grid ====', '=== Grid ==='],
+      defaultHeader: '==== Starting Grid ====',
+    });
     replaceAndTrackSection(page, gridHeader, generateGridWikitext(data.qualiResults), 'Starting Grid');
     page.pendingSections.push('grid');
   }
@@ -550,7 +566,7 @@ interface ResultSectionTarget {
 }
 
 async function syncSingleResultSection(page: GpPageBuildState, target: ResultSectionTarget): Promise<void> {
-  const best = findBestHeader(page.updatedContent, target.headers, target.headers[0]);
+  const best = findBestHeader({ fullText: page.updatedContent, options: target.headers, defaultHeader: target.headers[0] });
   if (replaceAndTrackSection(page, best, target.wikitext, target.changeLabel)) {
     queueSection(page, target.section);
   } else {
@@ -567,7 +583,11 @@ function canSyncStandingsSection(page: GpPageBuildState): boolean {
 
 async function syncStandingsSection(page: GpPageBuildState): Promise<void> {
   if (!canSyncStandingsSection(page)) return;
-  const header = findBestHeader(page.updatedContent, ['== Standings ==', '==Standings==', '=== Standings ===', '===Standings==='], '== Standings ==');
+  const header = findBestHeader({
+    fullText: page.updatedContent,
+    options: ['== Standings ==', '==Standings==', '=== Standings ===', '===Standings==='],
+    defaultHeader: '== Standings ==',
+  });
   const wikitext = generateStandingsWikitext(
     page.data.currentDrivers, page.data.prevDrivers, page.data.currentConstructors, page.data.prevConstructors
   );

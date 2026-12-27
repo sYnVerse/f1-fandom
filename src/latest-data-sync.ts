@@ -25,7 +25,7 @@ export type LatestDataValues = {
 /** Parse Template:Latest_Data switch values from page wikitext. */
 export function parseLatestDataTemplate(wikitext: string): LatestDataValues | null {
   const numberMatch = wikitext.match(/\|number\s*=\s*(\d+)/i);
-  const gpMatch = wikitext.match(/\|gp\s*=\s*(\[\[[^\]]+\]\])/i);
+  const gpMatch = wikitext.match(/\|gp[ \t]*=[ \t]*(\[\[[^\[\]\r\n]+\]\])/i);
   const gpnumberMatch = wikitext.match(/\|gpnumber\s*=\s*(\d+)/i);
   const allPresent = Boolean(numberMatch) && Boolean(gpMatch) && Boolean(gpnumberMatch);
   if (!allPresent) return null;
@@ -47,7 +47,13 @@ export function generateLatestDataWikitext(values: LatestDataValues): string {
   );
 }
 
-function computeGpNumberIncrement(current: LatestDataValues, year: number, round: number): number | null {
+interface GpNumberIncrementInput {
+  current: LatestDataValues;
+  year: number;
+  round: number;
+}
+
+function computeGpNumberIncrement({ current, year, round }: GpNumberIncrementInput): number | null {
   const yearMatch = current.gp.match(/\[\[(\d{4})\s+/);
   const currentGpYear = yearMatch ? parseInt(yearMatch[1], 10) : NaN;
   const sameYear = !Number.isNaN(currentGpYear) && currentGpYear === year;
@@ -73,7 +79,7 @@ export function computeNextLatestDataValues(
   const gp = `[[${year} ${raceName}]]`;
   if (current.gp === gp && current.number === round) return { ...current, gp };
 
-  const increment = computeGpNumberIncrement(current, year, round);
+  const increment = computeGpNumberIncrement({ current, year, round });
   if (increment === null) return current;
   return { number: round, gp, gpnumber: current.gpnumber + increment };
 }
@@ -87,12 +93,14 @@ function latestDataMatches(current: LatestDataValues | null, next: LatestDataVal
   );
 }
 
-async function resolveNextLatestData(
-  current: LatestDataValues | null,
-  year: number,
-  latestRound: number,
-  raceName: string
-): Promise<LatestDataValues | null> {
+interface NextLatestDataInput {
+  current: LatestDataValues | null;
+  year: number;
+  latestRound: number;
+  raceName: string;
+}
+
+async function resolveNextLatestData({ current, year, latestRound, raceName }: NextLatestDataInput): Promise<LatestDataValues | null> {
   try {
     return computeNextLatestDataValues(current, year, latestRound, raceName);
   } catch (e: any) {
@@ -101,12 +109,14 @@ async function resolveNextLatestData(
   }
 }
 
-async function hasPublishedRoundResults(
-  year: number,
-  latestRound: number,
-  raceName: string,
-  apiCtx?: F1ApiContext
-): Promise<boolean> {
+interface RoundResultsCheckInput {
+  year: number;
+  latestRound: number;
+  raceName: string;
+  apiCtx?: F1ApiContext;
+}
+
+async function hasPublishedRoundResults({ year, latestRound, raceName, apiCtx }: RoundResultsCheckInput): Promise<boolean> {
   try {
     const gpResults = await getRaceResult(year, latestRound, false, apiCtx);
     if (gpResults.length > 0) return true;
@@ -131,7 +141,7 @@ async function findPendingLatestDataRace(
   if (await isKvSynced(env.F1_WIKI_STATE, kvKey)) return null;
   const race = schedule.find(r => parseInt(r.round, 10) === round);
   if (!race) return null;
-  if (!(await hasPublishedRoundResults(ACTIVE_SEASON, round, race.raceName, apiCtx))) return null;
+  if (!(await hasPublishedRoundResults({ year: ACTIVE_SEASON, latestRound: round, raceName: race.raceName, apiCtx }))) return null;
   return { round, race, kvKey };
 }
 
@@ -168,7 +178,7 @@ export async function syncLatestDataTemplate(
     return;
   }
 
-  const next = await resolveNextLatestData(current, ACTIVE_SEASON, target.round, target.race.raceName);
+  const next = await resolveNextLatestData({ current, year: ACTIVE_SEASON, latestRound: target.round, raceName: target.race.raceName });
   if (!next) return;
 
   const expected = generateLatestDataWikitext(next);
@@ -237,7 +247,12 @@ function selectNewsEvents(events: EventInfo[], now: Date): {
   };
 }
 
-async function fetchAdjacentSchedules(seasonYear: number, apiCtx?: F1ApiContext): Promise<ScheduleRace[]> {
+interface AdjacentSchedulesInput {
+  seasonYear: number;
+  apiCtx?: F1ApiContext;
+}
+
+async function fetchAdjacentSchedules({ seasonYear, apiCtx }: AdjacentSchedulesInput): Promise<ScheduleRace[]> {
   const fetchSafe = (yr: number) =>
     getSchedule(yr, apiCtx).catch(error => {
       console.warn(`Failed to load ${yr} schedule (non-fatal):`, error);
@@ -250,7 +265,14 @@ async function fetchAdjacentSchedules(seasonYear: number, apiCtx?: F1ApiContext)
   return [...prevSchedule, ...nextSchedule];
 }
 
-function isStaleLatestEvent(events: EventInfo[], latestEvent: EventInfo | null, seasonYear: number, now: Date): boolean {
+interface StaleLatestEventInput {
+  events: EventInfo[];
+  latestEvent: EventInfo | null;
+  seasonYear: number;
+  now: Date;
+}
+
+function isStaleLatestEvent({ events, latestEvent, seasonYear, now }: StaleLatestEventInput): boolean {
   const hasConcluded = events.some(e => String(e.year) === String(seasonYear) && e.endTime < now);
   return Boolean(hasConcluded && latestEvent && Number(latestEvent.year) < seasonYear);
 }
@@ -259,13 +281,13 @@ async function buildNewsEventsWikitext(
   currentSchedule: ScheduleRace[],
   apiCtx?: F1ApiContext
 ): Promise<string | null> {
-  const adjacent = await fetchAdjacentSchedules(ACTIVE_SEASON, apiCtx);
+  const adjacent = await fetchAdjacentSchedules({ seasonYear: ACTIVE_SEASON, apiCtx });
   const events = [...adjacent, ...currentSchedule]
     .map(buildEventInfoFromRace)
     .sort((a, b) => a.endTime.getTime() - b.endTime.getTime());
   const now = new Date();
   const { previousEvent, latestEvent, nextEvent, isLatestOngoing } = selectNewsEvents(events, now);
-  if (isStaleLatestEvent(events, latestEvent, ACTIVE_SEASON, now)) {
+  if (isStaleLatestEvent({ events, latestEvent, seasonYear: ACTIVE_SEASON, now })) {
     console.error(
       `Sanity check failed: ${ACTIVE_SEASON} has concluded races but latest event resolved to ${latestEvent?.year} ${latestEvent?.fullName}. Skipping edit.`
     );

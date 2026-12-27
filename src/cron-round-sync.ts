@@ -58,15 +58,26 @@ const ONE_HOUR_MS = 60 * 60 * 1000;
 const TWO_HOURS_MS = 2 * ONE_HOUR_MS;
 const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 
-function endAfterOffset(date: string, time: string | undefined, offsetMs: number): Date {
+interface DateOffsetSpec {
+  date: string;
+  time?: string;
+  offsetMs: number;
+}
+
+function endAfterOffset({ date, time, offsetMs }: DateOffsetSpec): Date {
   return new Date(new Date(`${date}T${time || '00:00:00Z'}`).getTime() + offsetMs);
 }
 
 function getPracticeEndTime(practice?: { date: string; time?: string }): Date | null {
-  return practice?.date ? endAfterOffset(practice.date, practice.time, ONE_HOUR_MS) : null;
+  return practice?.date ? endAfterOffset({ date: practice.date, time: practice.time, offsetMs: ONE_HOUR_MS }) : null;
 }
 
-function getFallbackDayEnd(raceDate: string, daysBefore: number): Date {
+interface FallbackDayEndSpec {
+  raceDate: string;
+  daysBefore: number;
+}
+
+function getFallbackDayEnd({ raceDate, daysBefore }: FallbackDayEndSpec): Date {
   const d = new Date(`${raceDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - daysBefore);
   return new Date(d.getTime() + 18 * ONE_HOUR_MS);
@@ -77,13 +88,13 @@ function isConcluded(end: Date | null, now: Date): boolean {
 }
 
 function resolveQualiEndTime(race: any): Date {
-  if (race.Qualifying) return endAfterOffset(race.Qualifying.date, race.Qualifying.time, ONE_HOUR_MS);
-  return getFallbackDayEnd(race.date, 1);
+  if (race.Qualifying) return endAfterOffset({ date: race.Qualifying.date, time: race.Qualifying.time, offsetMs: ONE_HOUR_MS });
+  return getFallbackDayEnd({ raceDate: race.date, daysBefore: 1 });
 }
 
 function resolveSprintQualiEndTime(race: any): Date | null {
-  if (race.SprintQualifying) return endAfterOffset(race.SprintQualifying.date, race.SprintQualifying.time, ONE_HOUR_MS);
-  return race.Sprint ? getFallbackDayEnd(race.date, 2) : null;
+  if (race.SprintQualifying) return endAfterOffset({ date: race.SprintQualifying.date, time: race.SprintQualifying.time, offsetMs: ONE_HOUR_MS });
+  return race.Sprint ? getFallbackDayEnd({ raceDate: race.date, daysBefore: 2 }) : null;
 }
 
 function resolveFp1StartTime(race: any): Date | null {
@@ -95,8 +106,8 @@ function computeRoundTiming(race: any, now: Date): RoundTiming {
   const qualiEnd = resolveQualiEndTime(race);
   const sprintQualiEnd = resolveSprintQualiEndTime(race);
   const fp1Start = resolveFp1StartTime(race);
-  const sprintEndTime = race.Sprint ? endAfterOffset(race.Sprint.date, race.Sprint.time, 45 * 60 * 1000) : null;
-  const raceEndTime = endAfterOffset(race.date, race.time || '12:00:00Z', TWO_HOURS_MS);
+  const sprintEndTime = race.Sprint ? endAfterOffset({ date: race.Sprint.date, time: race.Sprint.time, offsetMs: 45 * 60 * 1000 }) : null;
+  const raceEndTime = endAfterOffset({ date: race.date, time: race.time || '12:00:00Z', offsetMs: TWO_HOURS_MS });
 
   return {
     isQualiConcluded: now >= qualiEnd,
@@ -208,7 +219,14 @@ async function loadTeamDriversRegistry(cron: CronContext): Promise<TeamDriversRe
   }
 }
 
-async function loadRoundKvFlags(cron: CronContext, round: number, hasSprint: boolean, isFinalRound: boolean) {
+interface RoundKvFlagsInput {
+  cron: CronContext;
+  round: number;
+  hasSprint: boolean;
+  isFinalRound: boolean;
+}
+
+async function loadRoundKvFlags({ cron, round, hasSprint, isFinalRound }: RoundKvFlagsInput) {
   const kv = cron.env.F1_WIKI_STATE;
   const gpCareerKey = gpCareerTemplateKey(round);
   const sprintCareerKey = sprintCareerTemplateKey(round);
@@ -262,12 +280,14 @@ function needsStatsSync(cron: CronContext, timing: RoundTiming, synced: boolean)
   return !cron.careerReprocessOnly && cron.statsSyncEnabled && timing.isRaceConcluded && !synced;
 }
 
-function needsPageRepair(
-  timing: RoundTiming,
-  careerStandingsBehind: boolean,
-  allowContentRepair: boolean,
-  allowQualiTimesRepair: boolean
-): boolean {
+interface PageRepairInput {
+  timing: RoundTiming;
+  careerStandingsBehind: boolean;
+  allowContentRepair: boolean;
+  allowQualiTimesRepair: boolean;
+}
+
+function needsPageRepair({ timing, careerStandingsBehind, allowContentRepair, allowQualiTimesRepair }: PageRepairInput): boolean {
   return (allowQualiTimesRepair && timing.isQualiConcluded) || allowContentRepair || careerStandingsBehind;
 }
 
@@ -281,10 +301,16 @@ function hasPendingPageWork(args: {
 }): boolean {
   if (args.cron.careerReprocessOnly) return false;
   if (!args.gpPageFullySynced) return true;
-  return needsPageRepair(args.timing, args.careerStandingsBehind, args.allowContentRepair, args.allowQualiTimesRepair);
+  return needsPageRepair(args);
 }
 
-function shouldFetchPageStandings(timing: RoundTiming, needSprintQuali: boolean, needQuali: boolean): boolean {
+interface PageStandingsNeedInput {
+  timing: RoundTiming;
+  needSprintQuali: boolean;
+  needQuali: boolean;
+}
+
+function shouldFetchPageStandings({ timing, needSprintQuali, needQuali }: PageStandingsNeedInput): boolean {
   if (timing.isRaceConcluded || timing.isBackgroundTime) return true;
   return needSprintQuali || needQuali;
 }
@@ -303,23 +329,28 @@ function anyTrue(flags: boolean[]): boolean {
   return flags.some(Boolean);
 }
 
-function pageSessionNeed(needGpPage: boolean, sessionConcluded: boolean): boolean {
+interface PageSessionNeedInput {
+  needGpPage: boolean;
+  sessionConcluded: boolean;
+}
+
+function pageSessionNeed({ needGpPage, sessionConcluded }: PageSessionNeedInput): boolean {
   return needGpPage && sessionConcluded;
 }
 
 function buildRoundFetchFlags(input: RoundFetchFlagsInput): RoundNeeds {
   const { timing, needGpPage } = input;
-  const needSprintQuali = pageSessionNeed(needGpPage, input.hasSprint && timing.isSprintQualiConcluded);
-  const needQuali = pageSessionNeed(needGpPage, timing.isQualiConcluded);
-  const needPageStandings = pageSessionNeed(needGpPage, shouldFetchPageStandings(timing, needSprintQuali, needQuali));
+  const needSprintQuali = pageSessionNeed({ needGpPage, sessionConcluded: input.hasSprint && timing.isSprintQualiConcluded });
+  const needQuali = pageSessionNeed({ needGpPage, sessionConcluded: timing.isQualiConcluded });
+  const needPageStandings = pageSessionNeed({ needGpPage, sessionConcluded: shouldFetchPageStandings({ timing, needSprintQuali, needQuali }) });
   return {
     needGpPage,
     needQuali,
     needSprintQuali,
-    needGpResults: anyTrue([input.needGpCareer, input.needStats, pageSessionNeed(needGpPage, timing.isRaceConcluded), input.careerStandingsBehind]),
-    needSprintResults: anyTrue([input.needSprint, pageSessionNeed(needGpPage, timing.isSprintConcluded)]),
+    needGpResults: anyTrue([input.needGpCareer, input.needStats, pageSessionNeed({ needGpPage, sessionConcluded: timing.isRaceConcluded }), input.careerStandingsBehind]),
+    needSprintResults: anyTrue([input.needSprint, pageSessionNeed({ needGpPage, sessionConcluded: timing.isSprintConcluded })]),
     needStandings: needPageStandings || input.careerStandingsBehind,
-    needDrivers: pageSessionNeed(needGpPage, anyDriverRelevantSessionReady(timing)),
+    needDrivers: pageSessionNeed({ needGpPage, sessionConcluded: anyDriverRelevantSessionReady(timing) }),
   };
 }
 
@@ -345,7 +376,14 @@ function computeRoundNeeds(args: {
   });
 }
 
-function computeRepairWindows(now: Date, timing: RoundTiming, round: number, latestConcluded: number) {
+interface RepairWindowsInput {
+  now: Date;
+  timing: RoundTiming;
+  round: number;
+  latestConcluded: number;
+}
+
+function computeRepairWindows({ now, timing, round, latestConcluded }: RepairWindowsInput) {
   const withinContentWindow = now < new Date(timing.raceEndTime.getTime() + 7 * ONE_DAY_MS);
   return {
     allowContentRepair: withinContentWindow && timing.isRaceConcluded && round === latestConcluded,
@@ -358,13 +396,13 @@ async function loadRoundSyncState(cron: CronContext, race: any): Promise<RoundSy
   const hasSprint = Boolean(race.Sprint);
   const isFinalRound = round === cron.schedule.length;
   const timing = computeRoundTiming(race, cron.now);
-  const flags = await loadRoundKvFlags(cron, round, hasSprint, isFinalRound);
+  const flags = await loadRoundKvFlags({ cron, round, hasSprint, isFinalRound });
   const gpPageFullySynced = allRequiredGpPageSectionsSynced(flags.gpPageSectionState, { hasSprint, ...timing });
   const latestConcluded = cron.apiCtx.latestConcludedRound ?? 0;
   const careerStandingsBehind = isCareerStandingsBehind({
     isRaceConcluded: timing.isRaceConcluded, round, latestConcludedRound: latestConcluded, standingsSourceRound: flags.standingsSourceRound,
   });
-  const repairs = computeRepairWindows(cron.now, timing, round, latestConcluded);
+  const repairs = computeRepairWindows({ now: cron.now, timing, round, latestConcluded });
   const needs = computeRoundNeeds({ cron, hasSprint, timing, flags, gpPageFullySynced, careerStandingsBehind, ...repairs });
 
   return {
@@ -452,7 +490,7 @@ function needsTemplateEdit(placeholder: boolean, opts: TemplateEditDecisionOpts)
 
 function evaluateTemplateEditDecision(opts: TemplateEditDecisionOpts): { shouldEdit: boolean; treatAsUpdated: boolean } {
   if (opts.current.trim() === opts.expected.trim()) return { shouldEdit: false, treatAsUpdated: false };
-  const placeholder = isPlaceholder(opts.current);
+  const placeholder = isPlaceholder({ wikitext: opts.current });
   const canEdit = canEditTemplate(placeholder, opts);
   if (canEdit && needsTemplateEdit(placeholder, opts)) return { shouldEdit: true, treatAsUpdated: true };
   return { shouldEdit: false, treatAsUpdated: !canEdit };
@@ -565,7 +603,13 @@ async function runGlobalCronTasks(cron: CronContext, isHighFrequency: boolean, a
   }
 }
 
-async function markReprocessFlagsComplete(env: any, stintPending: boolean, sprintPending: boolean): Promise<void> {
+interface ReprocessCompletionInput {
+  env: any;
+  stintPending: boolean;
+  sprintPending: boolean;
+}
+
+async function markReprocessFlagsComplete({ env, stintPending, sprintPending }: ReprocessCompletionInput): Promise<void> {
   if (!env.F1_WIKI_STATE) return;
   if (stintPending) await markCareerStintReprocessComplete(env.F1_WIKI_STATE);
   if (sprintPending) await markSprintCareerFormatReprocessComplete(env.F1_WIKI_STATE);
@@ -627,6 +671,6 @@ export async function executeScheduledSync(env: any, apiCtx: F1ApiContext, cronT
   for (const race of selectRacesToProcess(schedule, now, cron.careerReprocessOnly)) {
     await runRoundSync(cron, race);
   }
-  await markReprocessFlagsComplete(env, reprocess.stintReprocessPending, reprocess.sprintFormatReprocessPending);
+  await markReprocessFlagsComplete({ env, stintPending: reprocess.stintReprocessPending, sprintPending: reprocess.sprintFormatReprocessPending });
   console.log(`Scheduled sync completed successfully! Jolpica API calls this run: ${apiCtx.apiCallCount}`);
 }

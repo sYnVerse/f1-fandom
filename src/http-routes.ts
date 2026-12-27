@@ -264,15 +264,21 @@ async function resolvePracticeScrapeResponse(
   apiCtx: F1ApiContext
 ): Promise<Response> {
   if (body.fallbackOnly) {
-    return corsResponse({ wikitext: generatePracticeWikitext(drivers, qualiResults, null, null, null) });
+    return corsResponse({ wikitext: generatePracticeWikitext({ drivers, qualiResults }) });
   }
   if (body.pastedHtml) {
     const mapped = mapDriverNames(parsePracticeHTML(body.pastedHtml), drivers);
-    return corsResponse({ wikitext: generatePracticeWikitext(drivers, qualiResults, mapped, null, null), fp1: mapped });
+    return corsResponse({ wikitext: generatePracticeWikitext({ drivers, qualiResults, fp1: mapped }), fp1: mapped });
   }
   const loaded = await loadPracticeSessionsFromRequest(body, drivers, apiCtx);
   if (!loaded.ok) return loaded.response;
-  const wikitext = generatePracticeWikitext(drivers, qualiResults, loaded.sessions.fp1, loaded.sessions.fp2, loaded.sessions.fp3);
+  const wikitext = generatePracticeWikitext({
+    drivers,
+    qualiResults,
+    fp1: loaded.sessions.fp1,
+    fp2: loaded.sessions.fp2,
+    fp3: loaded.sessions.fp3,
+  });
   return corsResponse({ wikitext, ...loaded.sessions });
 }
 

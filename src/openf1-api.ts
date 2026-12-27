@@ -89,45 +89,59 @@ function normalizeCircuitToken(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function tokenMatchesAlias(value: string, alias: string): boolean {
-  return value.includes(alias) || alias.includes(value);
+interface TokenPair {
+  a: string;
+  b: string;
 }
 
-function tokensDirectlyMatch(a: string, b: string): boolean {
+function tokenMatchesAlias({ a, b }: TokenPair): boolean {
+  return a.includes(b) || b.includes(a);
+}
+
+function tokensDirectlyMatch({ a, b }: TokenPair): boolean {
   return a === b || a.includes(b) || b.includes(a);
 }
 
-function circuitsMatch(scheduleCircuitId: string, openF1ShortName: string): boolean {
+interface CircuitMatchPair {
+  scheduleCircuitId: string;
+  openF1ShortName: string;
+}
+
+function circuitsMatch({ scheduleCircuitId, openF1ShortName }: CircuitMatchPair): boolean {
   const scheduleToken = normalizeCircuitToken(scheduleCircuitId);
   const openF1Token = normalizeCircuitToken(openF1ShortName);
   if (!scheduleToken || !openF1Token) return false;
-  if (tokensDirectlyMatch(scheduleToken, openF1Token)) return true;
+  if (tokensDirectlyMatch({ a: scheduleToken, b: openF1Token })) return true;
 
   return CIRCUIT_ALIAS_GROUPS.some(group => {
-    const matchesSchedule = group.some(token => tokenMatchesAlias(scheduleToken, token));
-    const matchesOpenF1 = group.some(token => tokenMatchesAlias(openF1Token, token));
+    const matchesSchedule = group.some(token => tokenMatchesAlias({ a: scheduleToken, b: token }));
+    const matchesOpenF1 = group.some(token => tokenMatchesAlias({ a: openF1Token, b: token }));
     return matchesSchedule && matchesOpenF1;
   });
 }
 
-function filterSessionsByCircuit(
-  sessions: OpenF1Session[],
-  circuitId?: string
-): OpenF1Session[] {
+interface SessionCircuitFilterInput {
+  sessions: OpenF1Session[];
+  circuitId?: string;
+}
+
+function filterSessionsByCircuit({ sessions, circuitId }: SessionCircuitFilterInput): OpenF1Session[] {
   if (!circuitId) return sessions;
   const byCircuit = sessions.filter(
-    session => session.circuit_short_name && circuitsMatch(circuitId, session.circuit_short_name)
+    session => session.circuit_short_name && circuitsMatch({ scheduleCircuitId: circuitId, openF1ShortName: session.circuit_short_name })
   );
   return byCircuit.length > 0 ? byCircuit : sessions;
 }
 
-function matchOpenF1SessionNearDate(
-  sessions: OpenF1Session[],
-  race: CachedScheduleRace,
-  targetDateStr: string
-): OpenF1Session | undefined {
+interface SessionDateMatchInput {
+  sessions: OpenF1Session[];
+  race: CachedScheduleRace;
+  targetDateStr: string;
+}
+
+function matchOpenF1SessionNearDate({ sessions, race, targetDateStr }: SessionDateMatchInput): OpenF1Session | undefined {
   const targetMs = new Date(`${targetDateStr}T12:00:00Z`).getTime();
-  const candidates = filterSessionsByCircuit(sessions, race.Circuit?.circuitId);
+  const candidates = filterSessionsByCircuit({ sessions, circuitId: race.Circuit?.circuitId });
 
   let best: OpenF1Session | undefined;
   let bestDiffMs = Infinity;
@@ -149,7 +163,7 @@ export function matchOpenF1SprintQualifyingSession(
   round: number
 ): OpenF1Session | undefined {
   const targetDateStr = race.SprintQualifying?.date ?? race.date;
-  const best = matchOpenF1SessionNearDate(sessions, race, targetDateStr);
+  const best = matchOpenF1SessionNearDate({ sessions, race, targetDateStr });
   if (!best) {
     console.warn(`No matching OpenF1 Sprint Qualifying session found for round ${round} (${race.raceName || 'Unknown'})`);
   }
@@ -163,7 +177,7 @@ export function matchOpenF1QualifyingSession(
   round: number
 ): OpenF1Session | undefined {
   const targetDateStr = race.Qualifying?.date ?? race.date;
-  const best = matchOpenF1SessionNearDate(sessions, race, targetDateStr);
+  const best = matchOpenF1SessionNearDate({ sessions, race, targetDateStr });
   if (!best) {
     console.warn(`No matching OpenF1 Qualifying session found for round ${round} (${race.raceName || 'Unknown'})`);
   }
@@ -191,7 +205,12 @@ function buildValidatedOpenF1Url(url: string): string {
   }
 }
 
-async function readOpenF1Cache<T>(cacheKey: string, ctx?: F1ApiContext): Promise<{ hit: true; value: T } | { hit: false }> {
+interface OpenF1CacheReadArgs {
+  cacheKey: string;
+  ctx?: F1ApiContext;
+}
+
+async function readOpenF1Cache<T>({ cacheKey, ctx }: OpenF1CacheReadArgs): Promise<{ hit: true; value: T } | { hit: false }> {
   if (!ctx) return { hit: false };
   if (ctx.cache.has(cacheKey)) {
     return { hit: true, value: ctx.cache.get(cacheKey) as T };
@@ -225,12 +244,14 @@ async function writeOpenF1Cache(args: OpenF1CacheWriteArgs): Promise<void> {
   }
 }
 
-async function fetchAndCacheOpenF1Json<T>(
-  validatedUrl: string,
-  cacheKey: string,
-  ctx?: F1ApiContext,
-  expirationTtl?: number
-): Promise<T> {
+interface OpenF1FetchCacheArgs {
+  validatedUrl: string;
+  cacheKey: string;
+  ctx?: F1ApiContext;
+  expirationTtl?: number;
+}
+
+async function fetchAndCacheOpenF1Json<T>({ validatedUrl, cacheKey, ctx, expirationTtl }: OpenF1FetchCacheArgs): Promise<T> {
   console.log(`Fetching from OpenF1: ${validatedUrl}`);
   if (ctx) ctx.apiCallCount++;
 
@@ -251,13 +272,13 @@ export async function fetchOpenF1Json<T>(
 ): Promise<T> {
   const validatedUrl = buildValidatedOpenF1Url(url);
   const cacheKey = `openf1:${validatedUrl}`;
-  const cached = await readOpenF1Cache<T>(cacheKey, ctx);
+  const cached = await readOpenF1Cache<T>({ cacheKey, ctx });
   if (cached.hit) return cached.value;
 
   const existing = ctx?.inFlight.get(cacheKey);
   if (existing) return existing as Promise<T>;
 
-  const promise = fetchAndCacheOpenF1Json<T>(validatedUrl, cacheKey, ctx, expirationTtl).finally(() => {
+  const promise = fetchAndCacheOpenF1Json<T>({ validatedUrl, cacheKey, ctx, expirationTtl }).finally(() => {
     ctx?.inFlight.delete(cacheKey);
   });
   ctx?.inFlight.set(cacheKey, promise);
@@ -344,10 +365,12 @@ function resolveConstructorsForDrivers(
   return lookup;
 }
 
-function findConstructorInStandings(
-  standings: DriverStanding[] | null | undefined,
-  driverId: string
-): Constructor | null {
+interface StandingsDriverLookup {
+  standings: DriverStanding[] | null | undefined;
+  driverId: string;
+}
+
+function findConstructorInStandings({ standings, driverId }: StandingsDriverLookup): Constructor | null {
   const match = standings?.find(x => x.Driver.driverId === driverId);
   return match?.Constructors?.[0] ?? null;
 }
@@ -358,8 +381,8 @@ export function resolveSingleDriverConstructor(
   prevDrivers?: DriverStanding[] | null
 ): Constructor | null {
   return (
-    findConstructorInStandings(currentDrivers, driverId) ??
-    findConstructorInStandings(prevDrivers, driverId) ??
+    findConstructorInStandings({ standings: currentDrivers, driverId }) ??
+    findConstructorInStandings({ standings: prevDrivers, driverId }) ??
     constructorFromSeasonRoster(driverId)
   );
 }
@@ -377,12 +400,14 @@ function createPlaceholderDriver(driverNumStr: string): Driver {
   };
 }
 
-function findDriverByNumber(
-  numStr: string,
-  drivers: Driver[],
-  currentDrivers?: DriverStanding[],
-  prevDrivers?: DriverStanding[] | null
-): Driver {
+interface DriverNumberLookup {
+  numStr: string;
+  drivers: Driver[];
+  currentDrivers?: DriverStanding[];
+  prevDrivers?: DriverStanding[] | null;
+}
+
+function findDriverByNumber({ numStr, drivers, currentDrivers, prevDrivers }: DriverNumberLookup): Driver {
   const direct = drivers.find(d => d.permanentNumber === numStr);
   if (direct) return direct;
   const fromCurrent = currentDrivers?.find(s => s.Driver.permanentNumber === numStr)?.Driver;
@@ -401,7 +426,12 @@ async function mapOpenF1ResultsToQualifying(
     (await getDriversForRaceWithFallback(req.year, req.round, req.ctx).catch(() => []));
 
   const resolvedDrivers = results.map(r =>
-    findDriverByNumber(r.driver_number.toString(), drivers, req.currentDrivers, req.prevDrivers)
+    findDriverByNumber({
+      numStr: r.driver_number.toString(),
+      drivers,
+      currentDrivers: req.currentDrivers,
+      prevDrivers: req.prevDrivers,
+    })
   );
   const constructorLookup = resolveConstructorsForDrivers(
     resolvedDrivers.map(d => d.driverId),
@@ -469,10 +499,12 @@ export async function getOpenF1QualifyingFromRequest(
   return fetchOpenF1QualifyingBySession(req, sessions, matchOpenF1QualifyingSession, 'Qualifying');
 }
 
-function getPracticeSessionTargetDate(
-  race: CachedScheduleRace,
-  sessionNumber: 1 | 2 | 3
-): string {
+interface PracticeTargetDateInput {
+  race: CachedScheduleRace;
+  sessionNumber: 1 | 2 | 3;
+}
+
+function getPracticeSessionTargetDate({ race, sessionNumber }: PracticeTargetDateInput): string {
   const bySession = {
     1: race.FirstPractice?.date,
     2: race.SecondPractice?.date,
@@ -492,8 +524,8 @@ export function matchOpenF1PracticeSession(
   const namedSessions = sessions.filter(s => s.session_name === sessionName);
   if (namedSessions.length === 0) return undefined;
 
-  const targetDateStr = getPracticeSessionTargetDate(race, sessionNumber);
-  const best = matchOpenF1SessionNearDate(namedSessions, race, targetDateStr);
+  const targetDateStr = getPracticeSessionTargetDate({ race, sessionNumber });
+  const best = matchOpenF1SessionNearDate({ sessions: namedSessions, race, targetDateStr });
   if (!best) {
     console.warn(`No matching OpenF1 ${sessionName} session found for round ${round} (${race.raceName || 'Unknown'})`);
   }
@@ -513,11 +545,13 @@ function titleCaseWord(word: string): string {
   return word ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word;
 }
 
-function resolveOpenF1DriverName(
-  driverNumber: number,
-  sessionDriver: OpenF1SessionDriver | undefined,
-  drivers: Driver[]
-): string {
+interface OpenF1DriverNameInput {
+  driverNumber: number;
+  sessionDriver: OpenF1SessionDriver | undefined;
+  drivers: Driver[];
+}
+
+function resolveOpenF1DriverName({ driverNumber, sessionDriver, drivers }: OpenF1DriverNameInput): string {
   const numStr = driverNumber.toString();
   const jolpicaDriver = drivers.find(d => d.permanentNumber === numStr);
   if (jolpicaDriver) return `${jolpicaDriver.givenName} ${jolpicaDriver.familyName}`;
@@ -535,7 +569,7 @@ export function convertOpenF1PracticeResults(
 
   for (const result of results) {
     const sessionDriver = driverByNumber.get(result.driver_number);
-    const driverName = resolveOpenF1DriverName(result.driver_number, sessionDriver, drivers);
+    const driverName = resolveOpenF1DriverName({ driverNumber: result.driver_number, sessionDriver, drivers });
     parsed[driverName] = {
       position: result.position.toString(),
       number: result.driver_number.toString(),

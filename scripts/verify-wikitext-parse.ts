@@ -44,11 +44,11 @@ const section = getSectionContent(samplePage, '=== Qualifying Results ===');
 assert(section.includes('{{GER}} {{Mercedes-CON}}'), `Section should include templates, got: ${section}`);
 
 // 3. findBestHeader without dynamic regex on full page
-const header = findBestHeader(
-  samplePage,
-  ['==== Starting Grid ====', '=== Qualifying Results ===', '=== Qualifying ==='],
-  '=== Qualifying Results ==='
-);
+const header = findBestHeader({
+  fullText: samplePage,
+  options: ['==== Starting Grid ====', '=== Qualifying Results ===', '=== Qualifying ==='],
+  defaultHeader: '=== Qualifying Results ===',
+});
 assert(header === '=== Qualifying Results ===', `Expected quali header, got ${header}`);
 
 // 4. isSectionEmptyOrPlaceholder strips nested templates safely

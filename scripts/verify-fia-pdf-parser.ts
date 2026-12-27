@@ -61,7 +61,12 @@ async function main() {
   assert(iwasa?.number === '90', `Iwasa number from PDF: ${iwasa?.number}`);
   assert(iwasa?.flag === '{{JPN}}', `Iwasa flag: ${iwasa?.flag}`);
 
-  const practiceWiki = generatePracticeWikitext(austrianDrivers, null, fp1Results, null, null, { pdfText });
+  const practiceWiki = generatePracticeWikitext({
+    drivers: austrianDrivers,
+    qualiResults: null,
+    fp1: fp1Results,
+    options: { pdfText },
+  });
   assert(practiceWiki.includes('! 90'), 'Practice table should use PDF car number 90 for Iwasa');
   assert(practiceWiki.includes('{{JPN}} [[Ayumu Iwasa]]'), 'Practice table should use JPN flag for Iwasa');
   assert(!practiceWiki.includes('{{NoFlag}}'), 'Practice table should not contain NoFlag');

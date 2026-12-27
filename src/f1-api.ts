@@ -526,7 +526,13 @@ function parsePracticeRowCells(rowHtml: string): string[] {
   const cells: string[] = [];
   let tdMatch: RegExpExecArray | null;
   while ((tdMatch = tdRegex.exec(rowHtml)) !== null) {
-    cells.push(tdMatch[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim());
+    let text = tdMatch[1];
+    let prev: string;
+    do {
+      prev = text;
+      text = text.replace(/<[^>]*>/g, '');
+    } while (text !== prev);
+    cells.push(text.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim());
   }
   return cells;
 }
