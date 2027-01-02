@@ -1,12 +1,31 @@
 import assert from 'node:assert/strict';
-import { createSentryOptions, scrubSensitiveText, stripUrlQueryAndHash } from '../src/sentry';
+import {
+  createSentryOptions,
+  isScannerProbePath,
+  resolveCronMonitorSlug,
+  scrubSensitiveText,
+  stripUrlQueryAndHash,
+} from '../src/sentry';
+
+type SamplerContext = Parameters<
+  NonNullable<ReturnType<typeof createSentryOptions>['tracesSampler']>
+>[0];
+
+function samplingCtx(overrides: Partial<SamplerContext> = {}): SamplerContext {
+  return {
+    name: '',
+    attributes: {},
+    inheritOrSampleWith: (fallback: number) => fallback,
+    ...overrides,
+  };
+}
 
 // 1. Disabled when SENTRY_DSN missing or empty
 const optsOff = createSentryOptions({});
 assert.equal(optsOff.enabled, false);
 assert.equal(optsOff.dsn, undefined);
 assert.equal(optsOff.environment, 'production');
-assert.equal(optsOff.tracesSampleRate, 0.1);
+assert.equal(optsOff.tracesSampler?.(samplingCtx({ attributes: { 'url.path': '/' } })), 0.1);
 
 // 2. All 11 dataCollection categories explicitly disabled
 assert.deepEqual(optsOff.dataCollection, {
@@ -44,7 +63,29 @@ const optsOn = createSentryOptions({
   SENTRY_ENVIRONMENT: 'development',
 });
 assert.equal(optsOn.enabled, true);
-assert.equal(optsOn.tracesSampleRate, 1.0);
+assert.equal(optsOn.tracesSampler?.(samplingCtx({ attributes: { 'url.path': '/' } })), 1.0);
+for (const probe of [
+  '/.env',
+  '/.git/config',
+  '/wp-admin/setup-config.php',
+  '/wp-login.php',
+  '/xmlrpc.php',
+  '/config.json',
+  '/appsettings.json',
+  '/shell.php',
+  '/login.aspx',
+]) {
+  assert.equal(isScannerProbePath(probe), true, probe);
+  assert.equal(
+    optsOff.tracesSampler?.(samplingCtx({ attributes: { 'url.path': probe } })),
+    0,
+    probe,
+  );
+  assert.equal(optsOn.tracesSampler?.(samplingCtx({ name: `GET ${probe}` })), 0, probe);
+}
+assert.equal(resolveCronMonitorSlug('0 * * * *'), 'f1-fandom-hourly-sync');
+assert.equal(resolveCronMonitorSlug('*/21 * * * *'), 'f1-fandom-periodic-sync');
+assert.equal(resolveCronMonitorSlug('0 0 * * *'), undefined);
 assert.ok(optsOn.beforeSend);
 const event = optsOn.beforeSend(
   {
@@ -92,13 +133,19 @@ assert.equal(crumb?.data?.url, 'https://f1.example/api');
 assert.equal(crumb?.data?.authorization, undefined);
 assert.equal(crumb?.data?.status_code, 500);
 
-// 7. release comes from CF_VERSION_METADATA.id when present
+// 7. release prefers SENTRY_RELEASE over CF_VERSION_METADATA.id
 assert.equal(optsOff.release, undefined);
 const optsWithRelease = createSentryOptions({
   SENTRY_DSN: 'https://key@example.ingest.us.sentry.io/1',
   CF_VERSION_METADATA: { id: 'ver-123', tag: '', timestamp: '2026-12-25T00:00:00Z' },
 });
 assert.equal(optsWithRelease.release, 'ver-123');
+const optsWithExplicitRelease = createSentryOptions({
+  SENTRY_DSN: 'https://key@example.ingest.us.sentry.io/1',
+  SENTRY_RELEASE: 'git-sha-f1',
+  CF_VERSION_METADATA: { id: 'ver-123', tag: '', timestamp: '2026-12-25T00:00:00Z' },
+});
+assert.equal(optsWithExplicitRelease.release, 'git-sha-f1');
 
 // 8. beforeSendSpan drops sensitive/prefix/exact attrs, strips URL query/hash, preserves status_code
 assert.ok(optsOn.beforeSendSpan);

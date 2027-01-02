@@ -1,10 +1,33 @@
+import * as Sentry from '@sentry/cloudflare';
 import type { CloudflareOptions } from '@sentry/cloudflare';
 
 export interface SentryEnv {
   SENTRY_DSN?: string;
   SENTRY_ENVIRONMENT?: string;
+  SENTRY_RELEASE?: string;
   CF_VERSION_METADATA?: WorkerVersionMetadata;
 }
+
+export const F1_CRON_MONITOR_SLUGS: Record<string, string> = {
+  '0 * * * *': 'f1-fandom-hourly-sync',
+  '*/21 * * * *': 'f1-fandom-periodic-sync',
+};
+
+export function resolveCronMonitorSlug(cron: string): string | undefined {
+  return F1_CRON_MONITOR_SLUGS[cron];
+}
+
+const SCANNER_PROBE_PATTERNS: RegExp[] = [
+  /^\/\.env(?:$|[/.])/i,
+  /^\/\.git(?:$|\/)/i,
+  /^\/wp-admin(?:$|\/)/i,
+  /^\/wp-login(?:\.php)?(?:$|\/)/i,
+  /^\/xmlrpc\.php$/i,
+  /^\/config\.json$/i,
+  /^\/appsettings\.json$/i,
+  /\.php$/i,
+  /\.aspx?$/i,
+];
 
 const FILTERED = '[Filtered]';
 
@@ -197,17 +220,67 @@ function scrubSpan(span: SentryStreamedSpan): SentryStreamedSpan {
   return next;
 }
 
+type TraceSamplingContext = Parameters<NonNullable<CloudflareOptions['tracesSampler']>>[0];
+
+function extractPathname(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  if (raw.startsWith('/')) {
+    return stripUrlQueryAndHash(raw);
+  }
+  try {
+    return new URL(raw).pathname;
+  } catch {
+    return null;
+  }
+}
+
+function extractPathFromName(name: unknown): string | null {
+  if (typeof name !== 'string' || name.length === 0) return null;
+  const trimmed = name.trim();
+  const spaceIndex = trimmed.indexOf(' ');
+  const candidate = spaceIndex === -1 ? trimmed : trimmed.slice(spaceIndex + 1);
+  return extractPathname(candidate);
+}
+
+function resolveSamplingPathname(context: TraceSamplingContext): string | null {
+  const attrs = context.attributes as Record<string, unknown> | undefined;
+  const candidates = [
+    extractPathname(context.normalizedRequest?.url),
+    extractPathname(attrs?.['url.path']),
+    extractPathname(attrs?.['http.target']),
+    extractPathname(attrs?.['url.full']),
+    extractPathFromName(context.name),
+  ];
+  return candidates.find((path) => path !== null) ?? null;
+}
+
+export function isScannerProbePath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  const clean = stripUrlQueryAndHash(pathname);
+  return SCANNER_PROBE_PATTERNS.some((pattern) => pattern.test(clean));
+}
+
+function createTracesSampler(environment: string): NonNullable<CloudflareOptions['tracesSampler']> {
+  const baseRate = environment === 'development' ? 1.0 : 0.1;
+  return (context) => (isScannerProbePath(resolveSamplingPathname(context)) ? 0 : baseRate);
+}
+
 export function createSentryOptions(env: SentryEnv): CloudflareOptions {
   const environment = env.SENTRY_ENVIRONMENT || 'production';
   const dsn = env.SENTRY_DSN || undefined;
-  const release = env.CF_VERSION_METADATA?.id;
+  const release = env.SENTRY_RELEASE?.trim() || env.CF_VERSION_METADATA?.id;
 
   return {
     dsn,
     enabled: Boolean(dsn),
     environment,
     ...(release ? { release } : {}),
-    tracesSampleRate: environment === 'development' ? 1.0 : 0.1,
+    integrations: [
+      Sentry.cronTriggersIntegration({
+        monitorSlug: resolveCronMonitorSlug,
+      }),
+    ],
+    tracesSampler: createTracesSampler(environment),
     dataCollection: {
       userInfo: false,
       cookies: false,

@@ -18,7 +18,7 @@
  *   --dry-run          Emit bundle + Debug-ID-injected sourcemaps without uploading or deploying
  *   --skip-deploy      Inject Debug IDs and upload sourcemaps from an existing .wrangler/sentry-dist directory
  */
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 
@@ -26,6 +26,14 @@ const DEFAULT_ORG = 'synverse';
 const DEFAULT_PROJECT = 'f1-fandom';
 const WRANGLER_CONFIG = 'wrangler.toml';
 const OUT_DIR = path.resolve(process.cwd(), '.wrangler', 'sentry-dist');
+
+function resolveGitSha() {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+}
 
 const authToken = process.env.SENTRY_AUTH_TOKEN?.trim();
 if (!authToken) {
@@ -38,7 +46,11 @@ const dryRun = args.has('--dry-run');
 const skipDeploy = args.has('--skip-deploy');
 const org = process.env.SENTRY_ORG?.trim() || DEFAULT_ORG;
 const project = process.env.SENTRY_PROJECT?.trim() || DEFAULT_PROJECT;
-const release = process.env.SENTRY_RELEASE?.trim();
+const release =
+  process.env.SENTRY_RELEASE?.trim() ||
+  process.env.GITHUB_SHA?.trim() ||
+  process.env.WORKERS_CI_COMMIT_SHA?.trim() ||
+  resolveGitSha();
 
 const isWin = process.platform === 'win32';
 const binDir = path.resolve(process.cwd(), 'node_modules', '.bin');
@@ -94,13 +106,17 @@ try {
 
   if (!skipDeploy) {
     // Deploy the exact Debug-ID-injected Worker bundle.
-    run(wranglerBin, [
+    const deployArgs = [
       'deploy',
       path.join(OUT_DIR, 'index.js'),
       '--config',
       WRANGLER_CONFIG,
       '--no-bundle',
-    ]);
+    ];
+    if (release) {
+      deployArgs.push('--var', `SENTRY_RELEASE:${release}`);
+    }
+    run(wranglerBin, deployArgs);
   }
 } finally {
   if (!dryRun && !skipDeploy) {
