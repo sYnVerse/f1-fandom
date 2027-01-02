@@ -25,9 +25,11 @@ import {
 } from '../src/f1-api';
 
 const BASE = 'https://api.jolpi.ca/ergast/f1';
-const SCHEDULE_URL = `${BASE}/2026.json?limit=1000`;
-const PAST_SCHEDULE_URL = `${BASE}/2025.json?limit=1000`;
-const STANDINGS_URL = `${BASE}/2026/driverStandings.json?limit=1000`;
+const CURRENT_SEASON = new Date().getUTCFullYear();
+const PAST_SEASON = CURRENT_SEASON - 1;
+const SCHEDULE_URL = `${BASE}/${CURRENT_SEASON}.json?limit=1000`;
+const PAST_SCHEDULE_URL = `${BASE}/${PAST_SEASON}.json?limit=1000`;
+const STANDINGS_URL = `${BASE}/${CURRENT_SEASON}/driverStandings.json?limit=1000`;
 
 let fetchCount = 0;
 let fetchTimestamps: number[] = [];
@@ -39,14 +41,14 @@ function requestUrl(input: RequestInfo | URL): string {
 
 const originalFetch = globalThis.fetch;
 
-function scheduleResponse2026() {
+function scheduleResponseCurrent() {
   return new Response(
     JSON.stringify({
       MRData: {
         RaceTable: {
           Races: [
             {
-              season: '2026',
+              season: String(CURRENT_SEASON),
               round: '1',
               raceName: 'Test GP',
               Circuit: {
@@ -58,7 +60,7 @@ function scheduleResponse2026() {
               time: '12:00:00Z',
             },
             {
-              season: '2026',
+              season: String(CURRENT_SEASON),
               round: '9',
               raceName: 'British Grand Prix',
               Circuit: {
@@ -66,10 +68,10 @@ function scheduleResponse2026() {
                 circuitName: 'Silverstone',
                 Location: { locality: 'X', country: 'Y' },
               },
-              date: '2026-07-05',
+              date: `${CURRENT_SEASON}-07-05`,
               time: '15:00:00Z',
-              Sprint: { date: '2026-07-04', time: '11:00:00Z' },
-              SprintQualifying: { date: '2026-07-03', time: '15:30:00Z' },
+              Sprint: { date: `${CURRENT_SEASON}-07-04`, time: '11:00:00Z' },
+              SprintQualifying: { date: `${CURRENT_SEASON}-07-03`, time: '15:30:00Z' },
             },
           ],
         },
@@ -79,14 +81,14 @@ function scheduleResponse2026() {
   );
 }
 
-function scheduleResponse2025() {
+function scheduleResponsePast() {
   return new Response(
     JSON.stringify({
       MRData: {
         RaceTable: {
           Races: [
             {
-              season: '2025',
+              season: String(PAST_SEASON),
               round: '9',
               raceName: 'Spanish Grand Prix',
               Circuit: {
@@ -94,7 +96,7 @@ function scheduleResponse2025() {
                 circuitName: 'Catalunya',
                 Location: { locality: 'X', country: 'Y' },
               },
-              date: '2025-06-01',
+              date: `${PAST_SEASON}-06-01`,
               time: '12:00:00Z',
             },
           ],
@@ -137,12 +139,12 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return new Response('throttled', { status: 429, headers: { 'Retry-After': '1' } });
   }
 
-  if (url.includes('/2026.json')) {
-    return scheduleResponse2026();
+  if (url.includes(`/${CURRENT_SEASON}.json`)) {
+    return scheduleResponseCurrent();
   }
 
-  if (url.includes('/2025.json')) {
-    return scheduleResponse2025();
+  if (url.includes(`/${PAST_SEASON}.json`)) {
+    return scheduleResponsePast();
   }
 
   if (url.includes('/results.json')) {
@@ -174,18 +176,21 @@ function assertPermanent(ttl: number | undefined, label: string): void {
 
 async function testScheduleDedup() {
   fetchCount = 0;
-  const ctx = createF1ApiContext();
-  await getSchedule(2026, ctx);
-  await getSchedule(2026, ctx);
-  await getSchedule(2026, ctx);
+  const ctx = createF1ApiContext(undefined, undefined, CURRENT_SEASON);
+  await getSchedule(CURRENT_SEASON, ctx);
+  await getSchedule(CURRENT_SEASON, ctx);
+  await getSchedule(CURRENT_SEASON, ctx);
   assert(fetchCount === 1, `Expected 1 fetch for 3 getSchedule calls, got ${fetchCount}`);
   console.log('PASS: schedule dedup (3 calls -> 1 fetch)');
 }
 
 async function testRaceResultDedup() {
   fetchCount = 0;
-  const ctx = createF1ApiContext();
-  await Promise.all([getRaceResult(2026, 1, false, ctx), getRaceResult(2026, 1, false, ctx)]);
+  const ctx = createF1ApiContext(undefined, undefined, CURRENT_SEASON);
+  await Promise.all([
+    getRaceResult(CURRENT_SEASON, 1, false, ctx),
+    getRaceResult(CURRENT_SEASON, 1, false, ctx),
+  ]);
   assert(
     fetchCount === 1,
     `Expected 1 fetch for 2 concurrent getRaceResult calls, got ${fetchCount}`,
@@ -195,7 +200,7 @@ async function testRaceResultDedup() {
 
 async function test429Backoff() {
   fetchCount = 0;
-  const ctx = createF1ApiContext(undefined, undefined);
+  const ctx = createF1ApiContext(undefined, undefined, CURRENT_SEASON);
   ctx.testBackoffMs = 10;
   const prev = globalThis.fetch;
   let calls = 0;
@@ -204,11 +209,11 @@ async function test429Backoff() {
     if (calls === 1) {
       return new Response('throttled', { status: 429, headers: { 'Retry-After': '1' } });
     }
-    return scheduleResponse2026();
+    return scheduleResponseCurrent();
   };
 
   try {
-    await getSchedule(2026, ctx);
+    await getSchedule(CURRENT_SEASON, ctx);
     assert(calls === 2, `Expected 2 attempts on 429 (1 retry), got ${calls}`);
     console.log(`PASS: 429 backoff (${calls} attempts with single retry)`);
   } finally {
@@ -290,11 +295,12 @@ function testIsResponseEmpty() {
   console.log('PASS: isResponseEmpty');
 }
 
-function testGetCacheTtl() {
-  const scheduleData = { MRData: { RaceTable: { Races: [{ season: '2026' }] } } };
+function testScheduleAndStandingsCacheTtl() {
+  const scheduleData = { MRData: { RaceTable: { Races: [{ season: String(CURRENT_SEASON) }] } } };
+  const midSeasonNow = new Date(`${CURRENT_SEASON}-06-01T00:00:00Z`);
   assert(getCacheTtl(SCHEDULE_URL, scheduleData) === 604_800, 'current-season schedule TTL 7 days');
   assertPermanent(
-    getCacheTtl(PAST_SCHEDULE_URL, scheduleData, undefined, new Date('2026-06-01T00:00:00Z')),
+    getCacheTtl(PAST_SCHEDULE_URL, scheduleData, undefined, midSeasonNow),
     'past-season schedule',
   );
 
@@ -304,7 +310,7 @@ function testGetCacheTtl() {
   const freshStandings = {
     MRData: { StandingsTable: { StandingsLists: [{ round: '5', DriverStandings: [{}] }] } },
   };
-  const ctx = createF1ApiContext();
+  const ctx = createF1ApiContext(undefined, undefined, CURRENT_SEASON);
   ctx.latestConcludedRound = 5;
 
   assert(
@@ -314,25 +320,31 @@ function testGetCacheTtl() {
   assert(getCacheTtl(STANDINGS_URL, freshStandings, ctx) === 86_400, 'fresh standings TTL 24h');
 
   // Without latestConcluded context, still avoid permanent cache for current-season standings.
+  const noConcludedCtx = createF1ApiContext(undefined, undefined, CURRENT_SEASON);
   assert(
-    getCacheTtl(STANDINGS_URL, freshStandings, createF1ApiContext()) === 1_200,
+    getCacheTtl(STANDINGS_URL, freshStandings, noConcludedCtx) === 1_200,
     'current-season standings without latestConcluded should use short TTL',
   );
 
-  const constructorUrl = `${BASE}/2026/constructorStandings.json?limit=1000`;
+  const constructorUrl = `${BASE}/${CURRENT_SEASON}/constructorStandings.json?limit=1000`;
   assert(
     getCacheTtl(constructorUrl, freshStandings, ctx) === 86_400,
     'fresh constructor standings TTL',
   );
+}
 
-  const pastRoundUrl = `${BASE}/2026/3/results.json?limit=1000`;
+function testRoundDataCacheTtl() {
+  const ctx = createF1ApiContext(undefined, undefined, CURRENT_SEASON);
+  ctx.latestConcludedRound = 5;
+
+  const pastRoundUrl = `${BASE}/${CURRENT_SEASON}/3/results.json?limit=1000`;
   const roundResults = {
     MRData: { RaceTable: { Races: [{ Results: [{ position: '1' }] }] } },
   };
-  ctx.schedule = [{ round: '3', date: '2026-06-01', time: '12:00:00Z' }];
+  ctx.schedule = [{ round: '3', date: `${CURRENT_SEASON}-06-01`, time: '12:00:00Z' }];
   assertPermanent(getCacheTtl(pastRoundUrl, roundResults, ctx), 'past concluded round data');
 
-  const qualiUrl = `${BASE}/2026/5/qualifying.json?limit=1000`;
+  const qualiUrl = `${BASE}/${CURRENT_SEASON}/5/qualifying.json?limit=1000`;
   const orderOnlyQuali = {
     MRData: { RaceTable: { Races: [{ QualifyingResults: [{ position: '1' }] }] } },
   };
@@ -347,27 +359,32 @@ function testGetCacheTtl() {
       },
     },
   };
+  const afterQuali = new Date(`${CURRENT_SEASON}-07-09T16:00:00Z`);
   ctx.schedule = [
     {
       round: '5',
-      date: '2026-07-10',
+      date: `${CURRENT_SEASON}-07-10`,
       time: '12:00:00Z',
-      Qualifying: { date: '2026-07-09', time: '14:00:00Z' },
+      Qualifying: { date: `${CURRENT_SEASON}-07-09`, time: '14:00:00Z' },
     },
   ];
   assert(
-    isRoundDataSessionComplete(qualiUrl, 5, ctx.schedule, new Date('2026-07-09T16:00:00Z')),
+    isRoundDataSessionComplete(qualiUrl, 5, ctx.schedule, afterQuali),
     'qualifying session should be complete after quali end',
   );
   assert(
-    getCacheTtl(qualiUrl, orderOnlyQuali, ctx, new Date('2026-07-09T16:00:00Z')) === 1_200,
+    getCacheTtl(qualiUrl, orderOnlyQuali, ctx, afterQuali) === 1_200,
     'order-only qualifying must not be permanently cached',
   );
   assertPermanent(
-    getCacheTtl(qualiUrl, timedQuali, ctx, new Date('2026-07-09T16:00:00Z')),
+    getCacheTtl(qualiUrl, timedQuali, ctx, afterQuali),
     'session-complete qualifying with times',
   );
+}
 
+function testGetCacheTtl() {
+  testScheduleAndStandingsCacheTtl();
+  testRoundDataCacheTtl();
   console.log('PASS: getCacheTtl (schedule, standings, session-complete, past round)');
 }
 
@@ -414,8 +431,8 @@ async function testKvHit() {
     }),
   );
 
-  const ctx = createF1ApiContext(kv);
-  const schedule = await getSchedule(2026, ctx);
+  const ctx = createF1ApiContext(kv, undefined, CURRENT_SEASON);
+  const schedule = await getSchedule(CURRENT_SEASON, ctx);
   assert(fetchCount === 0, `KV hit should skip fetch, got ${fetchCount}`);
   assert(schedule[0].raceName === 'Cached GP', 'Should use cached schedule data');
   console.log('PASS: KV cache hit (0 fetches)');
@@ -424,8 +441,8 @@ async function testKvHit() {
 async function testKvMissWrite() {
   fetchCount = 0;
   const kv = createMockKv();
-  const ctx = createF1ApiContext(kv);
-  await getSchedule(2026, ctx);
+  const ctx = createF1ApiContext(kv, undefined, CURRENT_SEASON);
+  await getSchedule(CURRENT_SEASON, ctx);
 
   const cacheKey = `f1_api_cache:${SCHEDULE_URL}`;
   assert(kv.store.has(cacheKey), 'Should write schedule to KV on miss');
@@ -479,8 +496,8 @@ async function testRateLimitSpacing() {
 async function testApiKeyHeader() {
   fetchCount = 0;
   lastFetchInit = undefined;
-  const ctx = createF1ApiContext(undefined, 'test-api-key-secret');
-  await getSchedule(2026, ctx);
+  const ctx = createF1ApiContext(undefined, 'test-api-key-secret', CURRENT_SEASON);
+  await getSchedule(CURRENT_SEASON, ctx);
 
   const auth = new Headers(lastFetchInit?.headers).get('Authorization');
   assert(auth === 'Bearer test-api-key-secret', `Expected Bearer API key header, got ${auth}`);
@@ -490,11 +507,11 @@ async function testApiKeyHeader() {
 async function testStandingsTtlOnFetch() {
   fetchCount = 0;
   const kv = createMockKv();
-  const ctx = createF1ApiContext(kv);
+  const ctx = createF1ApiContext(kv, undefined, CURRENT_SEASON);
   ctx.latestConcludedRound = 5;
 
-  const staleUrl = `${BASE}/2026/driverStandings.json?limit=1000&stale=1`;
-  const freshUrl = `${BASE}/2026/constructorStandings.json?limit=1000`;
+  const staleUrl = `${BASE}/${CURRENT_SEASON}/driverStandings.json?limit=1000&stale=1`;
+  const freshUrl = `${BASE}/${CURRENT_SEASON}/constructorStandings.json?limit=1000`;
 
   const { cachedJolpicaJson } = await import('../src/f1-api-cache');
   await cachedJolpicaJson(staleUrl, ctx, (data: any) => data);
@@ -524,7 +541,7 @@ async function testStaleStandingsKvRevalidation() {
   const cacheKey = `f1_api_cache:${STANDINGS_URL}`;
   kv.store.set(cacheKey, JSON.stringify(stalePayload));
 
-  const ctx = createF1ApiContext(kv);
+  const ctx = createF1ApiContext(kv, undefined, CURRENT_SEASON);
   // Cached standings are from round 3; latest concluded is 5 → must refetch.
   ctx.latestConcludedRound = 5;
 
@@ -545,16 +562,19 @@ async function testStaleStandingsKvRevalidation() {
 
 async function testActiveScheduleNotOverwrittenByOtherYears() {
   fetchCount = 0;
-  const ctx = createF1ApiContext();
-  const schedule2026 = await getSchedule(2026, ctx);
-  const british = schedule2026.find((r) => r.round === '9');
-  assert(british?.raceName === 'British Grand Prix', '2026 round 9 should be British GP');
+  const ctx = createF1ApiContext(undefined, undefined, CURRENT_SEASON);
+  const scheduleCurrent = await getSchedule(CURRENT_SEASON, ctx);
+  const british = scheduleCurrent.find((r) => r.round === '9');
+  assert(
+    british?.raceName === 'British Grand Prix',
+    `${CURRENT_SEASON} round 9 should be British GP`,
+  );
 
-  await getSchedule(2025, ctx);
+  await getSchedule(PAST_SEASON, ctx);
   const activeRound9 = ctx.schedule?.find((r) => r.round === '9');
   assert(
     activeRound9?.raceName === 'British Grand Prix',
-    'ctx.schedule round 9 should stay British after 2025 fetch',
+    `ctx.schedule round 9 should stay British after ${PAST_SEASON} fetch`,
   );
   console.log('PASS: active season schedule not overwritten by other-year fetch');
 }
